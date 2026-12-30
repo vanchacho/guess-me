@@ -1,0 +1,14 @@
+{
+  "name": "guess-me",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ანონიმური SMS ქართულ ნომრებზე",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "demo": "node src/server.js --demo",
+    "reports": "node --env-file-if-exists=.env scripts/reports.js",
+    "test": "node --test"
+  }
+}

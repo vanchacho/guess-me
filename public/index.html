@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guess Me: ანონიმური SMS</title>
+<meta name="description" content="გაგზავნე ანონიმური SMS ნებისმიერ ქართულ მობილურზე. ერთი შეტყობინება 2 ლარი.">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/index.js" defer></script>
+</head>
+<body>
+{{DEMO}}
+<header><a class="logo" href="/"><img src="/icon.svg" alt="">Guess Me</a></header>
+<main class="home">
+  <div class="pitch">
+    <h1>უთხარი ისე, რომ ვერ გამოიცნოს</h1>
+    <p>დაწერე შეტყობინება და მიუთითე ნომერი. ადრესატი მიიღებს SMS-ს, შენს ნომერსა და სახელს კი ვერ დაინახავს.</p>
+  </div>
+  <form id="form" novalidate>
+    <div class="bubble">
+      <svg class="mask" viewBox="0 0 270 110" aria-hidden="true">
+        <path fill="#17150f" d="M4 26Q60 0 135 14 210 0 266 26q4 74-62 78-44 2-69-34-25 36-69 34Q0 100 4 26z"/>
+        <g class="lid"><ellipse cx="74" cy="56" rx="29" ry="21" fill="#fff"/><ellipse cx="196" cy="56" rx="29" ry="21" fill="#fff"/><g id="pupils"><circle cx="74" cy="57" r="11" fill="#2340e8"/><circle cx="196" cy="57" r="11" fill="#2340e8"/></g></g>
+      </svg>
+      <label for="text">შეტყობინება</label>
+      <textarea id="text" name="text" placeholder="დიდი ხანია მინდოდა მეთქვა…" aria-describedby="hint count" required></textarea>
+      <div class="meta"><span id="hint">ბმულებისა და ნომრების გარეშე</span><span id="count">0 / 160</span></div>
+    </div>
+    <div class="to">
+      <label for="phone">ვის ვუგზავნით?</label>
+      <div class="phone"><span>+995</span><input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="off" placeholder="555 12 34 56" required></div>
+    </div>
+    <label class="agree"><input id="agree" type="checkbox"><span>ვეთანხმები <a href="/rules" target="_blank">წესებს</a>: არ ვაგზავნი მუქარას, შეურაცხყოფასა და თაღლითურ შეტყობინებას.</span></label>
+    <p class="error" id="error" role="alert" hidden></p>
+    <button id="submit">გადახდა და გაგზავნა, 2 ₾</button>
+    <p class="note">ბარათის მონაცემებს ბანკის დაცულ გვერდზე შეიყვან, ჩვენ მათ ვერ ვხედავთ. SMS-ს ბოლოში ემატება ბმული, რომლითაც ადრესატს დაბლოკვა შეუძლია.</p>
+  </form>
+</main>
+<footer><a href="/rules">წესები და კონფიდენციალურობა</a><a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a></footer>
+</body>
+</html>
