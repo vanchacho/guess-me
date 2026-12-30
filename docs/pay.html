@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>გადახდა: Guess Me</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="demo.js" type="module"></script>
+<script src="pay.js" defer></script>
+</head>
+<body>
+<p class="demo">დემო ვერსია: ფული არ იხდება, სურათი არსად იტვირთება და SMS არ იგზავნება.</p>
+<header><a class="logo" href="./"><img src="icon.svg" alt="">Guess Me</a></header>
+<main class="single"><div class="card">
+  <h1>გადაიხადე 2 ₾ და ატვირთე სქრინშოტი</h1>
+  <div class="step">
+    <h2>გადახდა</h2>
+    <p>გაიხსნება Keepz, სადაც 2 ₾ უკვე წერია. აირჩიე შენი ბანკი და დაადასტურე. ეს გვერდი არ დახურო.</p>
+    <a class="button" href="demo-pay.html" target="_blank" rel="noopener noreferrer">გადახდა, 2 ₾</a>
+  </div>
+  <form class="step" id="form" novalidate>
+    <h2><label for="file">გადახდის სქრინშოტი</label></h2>
+    <p>სურათზე უნდა ჩანდეს თანხა, თარიღი და დრო. ბარათის ნომერი დაფარე.</p>
+    <input id="file" type="file" accept="image/jpeg,image/png,image/webp" required>
+    <p class="error" id="error" role="alert" hidden></p>
+    <button id="submit">გაგზავნა შესამოწმებლად</button>
+  </form>
+</div></main>
+<footer><a href="rules.html">წესები და კონფიდენციალურობა</a></footer>
+</body>
+</html>

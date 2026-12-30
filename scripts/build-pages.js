@@ -1,0 +1,33 @@
+// Builds docs/, the static demo that GitHub Pages serves. Run: npm run pages
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+
+const root = new URL('../', import.meta.url);
+const at = (p) => new URL(p, root);
+const banner = '<p class="demo">დემო ვერსია: ფული არ იხდება, სურათი არსად იტვირთება და SMS არ იგზავნება.</p>';
+
+rmSync(at('docs/'), { recursive: true, force: true });
+mkdirSync(at('docs/'));
+writeFileSync(at('docs/.nojekyll'), '');
+for (const f of ['icon.svg', 'style.css']) copyFileSync(at(`public/${f}`), at(`docs/${f}`));
+copyFileSync(at('scripts/pages-demo.js'), at('docs/demo.js'));
+writeFileSync(at('docs/validate.js'), readFileSync(at('src/validate.js'), 'utf8')
+  .replace("import { MAX_TEXT } from './config.js';", 'const MAX_TEXT = 160;'));
+
+for (const f of ['index', 'pay', 'status', 'rules', 'demo-pay']) {
+  const html = readFileSync(at(`public/${f}.html`), 'utf8')
+    .replaceAll('{{DEMO}}', banner).replaceAll('{{PAY_LINK}}', 'demo-pay.html')
+    .replaceAll('<a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a></footer>', '</footer>')
+    .replaceAll(', მოგვწერე: <a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a>', ', მოგვწერე')
+    .replaceAll('href="/rules"', 'href="rules.html"').replaceAll('href="/"', 'href="./"')
+    .replace(/(href|src)="\/([\w-]+\.\w+)"/g, '$1="$2"')
+    .replace(/(<script src="(?:index|pay|status)\.js" defer>)/, '<script src="demo.js" type="module"></script>\n$1');
+  if (/\{\{|(?:href|src)="\//.test(html)) throw new Error(`${f}.html: unconverted link or placeholder`);
+  writeFileSync(at(`docs/${f}.html`), html);
+}
+for (const f of ['index', 'pay', 'status']) {
+  const js = readFileSync(at(`public/${f}.js`), 'utf8')
+    .replaceAll("'/api/", "'api/").replaceAll('`/api/', '`api/')
+    .replaceAll('`/status?', '`status.html?').replaceAll('`/pay?', '`pay.html?');
+  if (/['`]\/[a-z]/.test(js)) throw new Error(`${f}.js: unconverted path`);
+  writeFileSync(at(`docs/${f}.js`), js);
+}

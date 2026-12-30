@@ -8,6 +8,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/server.js",
     "demo": "node src/server.js --demo",
-    "test": "node --test"
+    "test": "node --test",
+    "pages": "node scripts/build-pages.js"
   }
 }
