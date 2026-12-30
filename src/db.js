@@ -13,7 +13,8 @@ export function openDb(path) {
       block_token TEXT NOT NULL UNIQUE,
       phone TEXT,
       text TEXT,
-      -- pending | declined | expired | failed | sending | sent | refunding | refunded | review
+      -- pending | checking | unpaid | declined | expired | failed
+      -- sending | sent | refunding | refunded | review
       status TEXT NOT NULL,
       payment_id TEXT UNIQUE,
       note TEXT,
@@ -24,6 +25,11 @@ export function openDb(path) {
     );
     CREATE INDEX IF NOT EXISTS messages_phone ON messages (phone, settled_at);
     CREATE INDEX IF NOT EXISTS messages_status ON messages (status, created_at);
+    CREATE TABLE IF NOT EXISTS proofs (
+      message_id TEXT PRIMARY KEY REFERENCES messages (id),
+      type TEXT NOT NULL, sha256 TEXT NOT NULL, image BLOB NOT NULL, created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS proofs_sha ON proofs (sha256);
     CREATE TABLE IF NOT EXISTS blocked (phone TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
   `);
   return db;

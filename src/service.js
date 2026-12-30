@@ -1,5 +1,6 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { DAILY_PER_PHONE, RETENTION_DAYS, REPORTED_RETENTION_DAYS } from './config.js';
+import { imageType } from './manual.js';
 import { checkText, maskPhone, normalizePhone } from './validate.js';
 
 const MIN = 60_000;
@@ -104,7 +105,48 @@ export function createService({ db, payments, sendSms, baseUrl, now = Date.now, 
         await reconcile(row).catch((e) => log(`check ${id}: ${e.message}`));
       }
       const r = get.get(id);
-      return { status: r.status === 'pending' && r.note === 'failed' ? 'declined' : r.status, phone: r.phone && maskPhone(r.phone) };
+      return { status: r.status === 'pending' && r.note === 'failed' ? 'declined' : r.status, phone: r.phone && maskPhone(r.phone), manual: !!payments.manual };
+    },
+
+    /** The customer's payment screenshot. It only queues the order; it proves nothing by itself. */
+    addProof(id, image) {
+      const row = get.get(id);
+      if (!payments.manual || !row?.phone) throw new UserError('შეტყობინება ვერ მოიძებნა.', 404);
+      if (!['pending', 'expired'].includes(row.status)) throw new UserError('სქრინშოტი უკვე მიღებულია.', 409);
+      const type = imageType(image);
+      if (!type) throw new UserError('ატვირთე სურათი: JPG, PNG ან WebP.');
+      db.prepare('INSERT OR REPLACE INTO proofs (message_id, type, sha256, image, created_at) VALUES (?,?,?,?,?)')
+        .run(id, type, createHash('sha256').update(image).digest('hex'), image, now());
+      move(id, row.status, 'checking');
+    },
+
+    proof: (id) => db.prepare('SELECT type, image FROM proofs WHERE message_id = ?').get(id),
+
+    adminList() {
+      const cols = `m.id, m.phone, m.text, m.status, m.note, m.reported, m.created_at, p.message_id IS NOT NULL AS has_proof,
+        (SELECT count(*) FROM proofs o WHERE o.sha256 = p.sha256 AND o.message_id <> p.message_id) AS reused`;
+      const from = 'FROM messages m LEFT JOIN proofs p ON p.message_id = m.id';
+      return {
+        todo: db.prepare(`SELECT ${cols} ${from} WHERE m.status IN ('checking','review','refunding') ORDER BY m.created_at`).all(),
+        done: db.prepare(`SELECT ${cols} ${from} WHERE m.status IN ('sent','unpaid','refunded') OR (m.reported = 1 AND m.phone IS NOT NULL)
+          ORDER BY m.created_at DESC LIMIT 40`).all(),
+      };
+    },
+
+    async adminAct(id, action) {
+      const row = get.get(id);
+      const ACTIONS = {
+        approve: { from: ['checking', 'unpaid'], to: 'sending' },
+        unpaid: { from: ['checking'], to: 'unpaid' },
+        refund: { from: ['checking', 'review'], to: 'refunding' },
+        refunded: { from: ['refunding'], to: 'refunded' },
+        sent: { from: ['review'], to: 'sent' },
+      };
+      const a = Object.hasOwn(ACTIONS, action) && ACTIONS[action];
+      if (!row || !a) throw new UserError('შეკვეთა ვერ მოიძებნა.', 404);
+      if (!a.from.includes(row.status) || !move(id, row.status, a.to, row.note)) throw new UserError('შეკვეთა უკვე დამუშავებულია.', 409);
+      if (action === 'approve') await deliver(row);
+      return { status: get.get(id).status };
     },
 
     findBlock(token) {
@@ -138,9 +180,10 @@ export function createService({ db, payments, sendSms, baseUrl, now = Date.now, 
         } catch (e) { log(`sweep ${row.id}: ${e.message}`); }
       }
       db.prepare(`UPDATE messages SET phone = NULL, text = NULL WHERE phone IS NOT NULL
-        AND status NOT IN ('pending','sending','refunding')
+        AND status NOT IN ('pending','checking','sending','refunding')
         AND created_at < CASE reported WHEN 1 THEN ? ELSE ? END`)
         .run(t - REPORTED_RETENTION_DAYS * DAY, t - RETENTION_DAYS * DAY);
+      db.exec('DELETE FROM proofs WHERE message_id IN (SELECT id FROM messages WHERE phone IS NULL)');
     },
   };
 }

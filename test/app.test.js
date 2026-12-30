@@ -5,11 +5,14 @@ import { createService } from '../src/service.js';
 import { generateKeyPairSync } from 'node:crypto';
 import { createEnvelope, createKeepz } from '../src/keepz.js';
 import { createSms } from '../src/sms.js';
+import { createManualPayments } from '../src/manual.js';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { checkText, normalizePhone } from '../src/validate.js';
 
-function setup({ sms = 'sent', refundFails = false } = {}) {
+const PNG = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(200)]);
+
+function setup({ sms = 'sent', refundFails = false, manual = false } = {}) {
   const s = { state: 'pending', sent: [], refunds: [], t: Date.now() };
   const db = openDb(':memory:');
   const payments = {
@@ -18,7 +21,7 @@ function setup({ sms = 'sent', refundFails = false } = {}) {
     refund: async (id) => { if (refundFails) throw new Error('x'); s.refunds.push(id); },
   };
   const service = createService({
-    db, payments, baseUrl: 'https://g.ge', now: () => s.t, log() {},
+    db, payments: manual ? createManualPayments() : payments, baseUrl: 'https://g.ge', now: () => s.t, log() {},
     sendSms: async (m) => { s.sent.push(m); return { result: sms }; },
   });
   const make = () => service.create({ phone: '555123456', text: 'გამარჯობა', agree: true });
@@ -189,18 +192,62 @@ test('sms adapter classifies responses', async () => {
   assert.equal((await run({}, false)).result, 'unknown');
 });
 
+test('manual: nothing is sent until the owner approves, then exactly once', async () => {
+  const { s, service, make, st } = setup({ manual: true });
+  const { id, url } = await make();
+  assert.equal(url, `/pay?id=${id}`);
+  await assert.rejects(service.adminAct(id, 'approve'), { status: 409 }); // no screenshot yet
+  assert.throws(() => service.addProof(id, Buffer.from('<svg onload=alert(1)>'.padEnd(200))), { status: 400 });
+  service.addProof(id, PNG);
+  assert.throws(() => service.addProof(id, PNG), { status: 409 });
+  await service.sweep();
+  assert.equal(st(id).status, 'checking');
+  assert.equal(s.sent.length, 0);
+  const r = await Promise.allSettled([1, 2, 3].map(() => service.adminAct(id, 'approve')));
+  assert.equal(r.filter((x) => x.status === 'fulfilled').length, 1);
+  assert.equal(s.sent.length, 1);
+  assert.equal(st(id).status, 'sent');
+});
+
+test('manual: unpaid, refund, reused screenshot, bad actions', async () => {
+  const { s, service, make, st } = setup({ manual: true, sms: 'rejected' });
+  const a = (await make()).id; const b = (await make()).id;
+  service.addProof(a, PNG); service.addProof(b, PNG);
+  assert.ok(service.adminList().todo.every((o) => o.reused === 1));
+  await service.adminAct(a, 'unpaid');
+  assert.equal(st(a).status, 'unpaid');
+  assert.equal(s.sent.length, 0);
+  await service.adminAct(b, 'approve'); // gateway refuses the SMS
+  assert.equal(st(b).status, 'refunding');
+  s.t += 3 * 86400_000;
+  await service.sweep();
+  assert.equal(st(b).status, 'refunding'); // waits for the owner
+  await service.adminAct(b, 'refunded');
+  assert.equal(st(b).status, 'refunded');
+  for (const x of ['approve', 'constructor', undefined]) await assert.rejects(service.adminAct(b, x));
+  s.t += 31 * 86400_000;
+  await service.sweep();
+  assert.equal(service.proof(a), undefined);
+});
+
 test('config refuses to start without credentials', () => {
-  assert.throws(() => loadConfig({}, false), /KEEPZ_INTEGRATOR_ID/);
-  const full = { CONTACT_EMAIL: 'a@b.c', KEEPZ_INTEGRATOR_ID: 'i', KEEPZ_RECEIVER_ID: 'r', KEEPZ_PUBLIC_KEY: 'p', KEEPZ_PRIVATE_KEY: 's', SMSOFFICE_KEY: 'k', SMS_SENDER: 'GuessMe', RENDER_EXTERNAL_URL: 'https://x.onrender.com' };
+  assert.throws(() => loadConfig({}, false), /ADMIN_PASSWORD/);
+  const full = { CONTACT_EMAIL: 'a@b.c', ADMIN_PASSWORD: 'long-enough-pw', KEEPZ_INTEGRATOR_ID: 'i', KEEPZ_RECEIVER_ID: 'r', KEEPZ_PUBLIC_KEY: 'p', KEEPZ_PRIVATE_KEY: 's', SMSOFFICE_KEY: 'k', SMS_SENDER: 'GuessMe', RENDER_EXTERNAL_URL: 'https://x.onrender.com' };
   assert.equal(loadConfig(full, false).baseUrl, 'https://x.onrender.com');
   assert.equal(loadConfig({ ...full, BASE_URL: 'https://g.ge' }, false).baseUrl, 'https://g.ge');
   assert.throws(() => loadConfig({ ...full, SMSOFFICE_KEY: '' }, false), /SMSOFFICE_KEY/);
-  assert.equal(loadConfig({ ...full, SMSOFFICE_KEY: '', KEEPZ_TEST: '1' }, false).test, true);
+  assert.equal(loadConfig({ ...full, SMSOFFICE_KEY: '', TEST_MODE: '1' }, false).test, true);
+  assert.throws(() => loadConfig({ ...full, KEEPZ_PRIVATE_KEY: '' }, false), /KEEPZ_PRIVATE_KEY/);
+  assert.throws(() => loadConfig({ ...full, ADMIN_PASSWORD: 'short' }, false), /ADMIN_PASSWORD/);
+  const manual = { ...full, KEEPZ_INTEGRATOR_ID: '' };
+  assert.throws(() => loadConfig(manual, false), /KEEPZ_PAY_LINK/);
+  assert.throws(() => loadConfig({ ...manual, KEEPZ_PAY_LINK: 'https://evil.ge/keepz.me/' }, false), /KEEPZ_PAY_LINK/);
+  assert.equal(loadConfig({ ...manual, KEEPZ_PAY_LINK: 'https://app.keepz.me/pay?x=1' }, false).manual, true);
 });
 
 test('HTTP: bad input, traversal, demo routes off in production', async (t) => {
   const { service } = setup();
-  const app = createApp({ service, config: { demo: false, contactEmail: 'a@b.c', clientIpHeader: 'cf-connecting-ip' }, demoPayments: null, payments: { callbackPaymentId: (b) => { if (b.encryptedData) throw new Error('bad'); return b.integratorOrderId; } }, log() {} });
+  const app = createApp({ service, config: { demo: false, test: false, baseUrl: 'https://g.ge', payLink: 'https://app.keepz.me/pay?a=1&b=2', adminPassword: 'long-enough-pw', contactEmail: 'a@b.c', clientIpHeader: 'cf-connecting-ip' }, payments: { callbackPaymentId: (b) => { if (b.encryptedData) throw new Error('bad'); return b.integratorOrderId; } }, log() {} });
   await new Promise((r) => app.listen(0, '127.0.0.1', r));
   t.after(() => app.close());
   const base = `http://127.0.0.1:${app.address().port}`;
@@ -223,4 +270,36 @@ test('HTTP: bad input, traversal, demo routes off in production', async (t) => {
   for (let i = 0; i < 10; i++) assert.equal(await from('192.0.2.1'), 400);
   assert.equal(await from('192.0.2.1'), 429);
   assert.equal(await from('192.0.2.2'), 400);
+});
+
+test('HTTP: admin needs the password; screenshots stay private', async (t) => {
+  const { service, make } = setup({ manual: true });
+  const app = createApp({ service, config: { baseUrl: 'https://g.ge', payLink: 'https://app.keepz.me/x', adminPassword: 'long-enough-pw', contactEmail: 'a@b.c', clientIpHeader: '' }, payments: createManualPayments(), log() {} });
+  await new Promise((r) => app.listen(0, '127.0.0.1', r));
+  t.after(() => app.close());
+  const base = `http://127.0.0.1:${app.address().port}/api`;
+  const post = (p, body, cookie = '') => fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: JSON.stringify(body) });
+  const { id } = await make();
+  assert.equal((await fetch(`${base}/messages/${id}/proof`, { method: 'POST', body: Buffer.alloc(7 * 1024 * 1024) })).status, 413);
+  assert.equal((await fetch(`${base}/messages/${id}/proof`, { method: 'POST', body: PNG })).status, 200);
+
+  for (const cookie of ['', 'admin=undefined', 'admin=x']) {
+    assert.equal((await fetch(`${base}/admin/orders`, { headers: { cookie } })).status, 401);
+    assert.equal((await fetch(`${base}/admin/proof/${id}`, { headers: { cookie } })).status, 401);
+    assert.equal((await post(`/admin/orders/${id}`, { action: 'approve' }, cookie)).status, 401);
+  }
+  assert.equal((await post('/admin/login', { password: 'wrong' })).status, 401);
+  assert.equal((await post('/admin/login', {})).status, 401);
+  const res = await post('/admin/login', { password: 'long-enough-pw' });
+  const set = res.headers.get('set-cookie');
+  assert.match(set, /HttpOnly; SameSite=Strict.*Secure/);
+  const cookie = set.split(';')[0];
+  const img = await fetch(`${base}/admin/proof/${id}`, { headers: { cookie } });
+  assert.equal(img.headers.get('content-type'), 'image/png');
+  assert.ok(Buffer.from(await img.arrayBuffer()).equals(PNG));
+  assert.equal((await (await post(`/admin/orders/${id}`, { action: 'approve' }, cookie)).json()).status, 'sent');
+  await post('/admin/logout', {}, cookie);
+  assert.equal((await fetch(`${base}/admin/orders`, { headers: { cookie } })).status, 401);
+  for (let i = 0; i < 8; i++) await post('/admin/login', { password: 'wrong' });
+  assert.equal((await post('/admin/login', { password: 'long-enough-pw' })).status, 429);
 });

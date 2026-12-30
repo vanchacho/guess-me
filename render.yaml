@@ -17,19 +17,15 @@ services:
         value: /var/data/guessme.db
       - key: CLIENT_IP_HEADER
         value: cf-connecting-ip
-      # სატესტო რეჟიმი: SMS არ იგზავნება. ნამდვილი გასაღებების შემდეგ შეცვალე "0"-ით.
-      - key: KEEPZ_TEST
+      # სატესტო რეჟიმი: SMS არ იგზავნება. როცა ყველაფერი მზადაა, შეცვალე "0"-ით.
+      - key: TEST_MODE
         value: "1"
       # ამ მნიშვნელობებს Render თვითონ გკითხავს. აქ არასოდეს ჩაწერო.
       - key: CONTACT_EMAIL
         sync: false
-      - key: KEEPZ_INTEGRATOR_ID
+      - key: ADMIN_PASSWORD
         sync: false
-      - key: KEEPZ_RECEIVER_ID
-        sync: false
-      - key: KEEPZ_PUBLIC_KEY
-        sync: false
-      - key: KEEPZ_PRIVATE_KEY
+      - key: KEEPZ_PAY_LINK
         sync: false
       - key: SMSOFFICE_KEY
         sync: false

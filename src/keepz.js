@@ -94,17 +94,3 @@ export function createKeepz({ keepz }, fetchFn = fetch) {
     },
   };
 }
-
-export function createDemoPayments({ baseUrl }) {
-  const orders = new Map();
-  return {
-    async createOrder(id) {
-      orders.set(`demo-${id}`, 'pending');
-      return { paymentId: `demo-${id}`, url: `${baseUrl}/demo-pay?id=${id}` };
-    },
-    async getPayment(paymentId) { return orders.get(paymentId) ?? 'pending'; },
-    async refund(paymentId) { orders.set(paymentId, 'refunded'); },
-    callbackPaymentId: () => null,
-    demoSet(id, state) { if (orders.has(`demo-${id}`)) orders.set(`demo-${id}`, state); },
-  };
-}

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>შეკვეთები: Guess Me</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/admin.css">
+<script src="/admin.js" defer></script>
+</head>
+<body>
+{{DEMO}}
+<header><a class="logo" href="/"><img src="/icon.svg" alt="">Guess Me</a></header>
+<main class="admin">
+  <form class="card" id="login" hidden>
+    <h1>შესვლა</h1>
+    <label for="password">პაროლი</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <p class="error" id="loginError" role="alert" hidden></p>
+    <button>შესვლა</button>
+  </form>
+  <div id="panel" hidden>
+    <div class="bar"><h1 id="heading">შეკვეთები</h1><button class="quiet" id="logout">გასვლა</button></div>
+    <p class="note">დადასტურებამდე ყოველთვის ნახე Keepz-ში ან ბანკში, რომ 2 ₾ მართლა მოვიდა. სქრინშოტის გაყალბება მარტივია.</p>
+    <p class="error" id="error" role="alert" hidden></p>
+    <div class="orders" id="todo"></div>
+    <h2>ბოლო შეკვეთები</h2>
+    <div class="orders" id="done"></div>
+  </div>
+</main>
+<footer><a href="/rules">წესები და კონფიდენციალურობა</a><a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a></footer>
+</body>
+</html>
