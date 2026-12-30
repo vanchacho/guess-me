@@ -8,12 +8,14 @@ const REQUIRED = [
   'BASE_URL', 'CONTACT_EMAIL', 'BOG_CLIENT_ID', 'BOG_CLIENT_SECRET', 'SMSOFFICE_KEY', 'SMS_SENDER',
 ];
 
-export function loadConfig(env, demo) {
+export function loadConfig(input, demo) {
+  // Render provides the public address itself; BASE_URL overrides it for a custom domain.
+  const env = { ...input, BASE_URL: input.BASE_URL || input.RENDER_EXTERNAL_URL };
   const port = Number(env.PORT || 3000);
   if (demo) {
     return {
       demo, port, baseUrl: `http://localhost:${port}`, dbPath: ':memory:',
-      trustProxy: false, contactEmail: 'demo@example.com',
+      clientIpHeader: '', contactEmail: 'demo@example.com',
     };
   }
   // Refuse to start half-configured: falling back to demo payments would send free SMS.
@@ -25,7 +27,7 @@ export function loadConfig(env, demo) {
   return {
     demo: false, port, baseUrl,
     dbPath: env.DB_PATH || './data/guessme.db',
-    trustProxy: env.TRUST_PROXY === '1',
+    clientIpHeader: (env.CLIENT_IP_HEADER || '').toLowerCase(),
     contactEmail: env.CONTACT_EMAIL,
     bog: { id: env.BOG_CLIENT_ID, secret: env.BOG_CLIENT_SECRET },
     sms: { key: env.SMSOFFICE_KEY, sender: env.SMS_SENDER },

@@ -49,8 +49,9 @@ export function createApp({ service, config, demoBank, log = console.error }) {
   const allowCreate = rateLimiter(10, 60 * 60_000);
   const allowOther = rateLimiter(120, 60_000);
 
-  // The last X-Forwarded-For entry is the one our own proxy added; earlier ones can be forged.
-  const ip = (req) => (config.trustProxy && req.headers['x-forwarded-for']?.split(',').at(-1).trim()) || req.socket.remoteAddress;
+  // Read a proxy header only when configured. In a list, the last entry is the one our own
+  // proxy added; earlier ones can be forged by the client.
+  const ip = (req) => (config.clientIpHeader && req.headers[config.clientIpHeader]?.split(',').at(-1).trim()) || req.socket.remoteAddress;
 
   async function handle(req, send) {
     const url = new URL(req.url, 'http://x');

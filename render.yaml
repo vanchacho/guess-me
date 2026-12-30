@@ -1,0 +1,30 @@
+# Render Blueprint: dashboard.render.com → New → Blueprint → guess-me
+services:
+  - type: web
+    name: guess-me
+    runtime: node
+    region: frankfurt
+    plan: 0.5c-512mb # ფასიანი: უფასო გეგმას მუდმივი დისკი არ აქვს
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    disk:
+      name: data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DB_PATH
+        value: /var/data/guessme.db
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
+      # ამ მნიშვნელობებს Render თვითონ გკითხავს. აქ არასოდეს ჩაწერო.
+      - key: CONTACT_EMAIL
+        sync: false
+      - key: BOG_CLIENT_ID
+        sync: false
+      - key: BOG_CLIENT_SECRET
+        sync: false
+      - key: SMSOFFICE_KEY
+        sync: false
+      - key: SMS_SENDER
+        sync: false

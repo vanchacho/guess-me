@@ -147,11 +147,14 @@ test('sms adapter classifies responses', async () => {
 
 test('config refuses to start without credentials', () => {
   assert.throws(() => loadConfig({}, false), /BOG_CLIENT_ID/);
+  const full = { CONTACT_EMAIL: 'a@b.c', BOG_CLIENT_ID: 'i', BOG_CLIENT_SECRET: 's', SMSOFFICE_KEY: 'k', SMS_SENDER: 'GuessMe', RENDER_EXTERNAL_URL: 'https://x.onrender.com' };
+  assert.equal(loadConfig(full, false).baseUrl, 'https://x.onrender.com');
+  assert.equal(loadConfig({ ...full, BASE_URL: 'https://g.ge' }, false).baseUrl, 'https://g.ge');
 });
 
 test('HTTP: bad input, traversal, demo routes off in production', async (t) => {
   const { service } = setup();
-  const app = createApp({ service, config: { demo: false, contactEmail: 'a@b.c', trustProxy: false }, demoBank: null, log() {} });
+  const app = createApp({ service, config: { demo: false, contactEmail: 'a@b.c', clientIpHeader: 'cf-connecting-ip' }, demoBank: null, log() {} });
   await new Promise((r) => app.listen(0, '127.0.0.1', r));
   t.after(() => app.close());
   const base = `http://127.0.0.1:${app.address().port}`;
@@ -163,4 +166,12 @@ test('HTTP: bad input, traversal, demo routes off in production', async (t) => {
   assert.equal((await post('/api/messages', 'nope')).status, 400);
   assert.equal((await post('/api/messages', '{"phone":"1"}')).status, 400);
   assert.equal((await post('/api/messages', '{"phone":"555123456","text":"hi","agree":true}')).status, 201);
+
+  // The hourly limit is per visitor, not shared by everyone behind the proxy.
+  const from = async (ip) => (await fetch(`${base}/api/messages`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip }, body: '{"phone":"1"}',
+  })).status;
+  for (let i = 0; i < 10; i++) assert.equal(await from('192.0.2.1'), 400);
+  assert.equal(await from('192.0.2.1'), 429);
+  assert.equal(await from('192.0.2.2'), 400);
 });
