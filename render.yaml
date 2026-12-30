@@ -20,14 +20,15 @@ services:
       # სატესტო რეჟიმი: SMS არ იგზავნება. როცა ყველაფერი მზადაა, შეცვალე "0"-ით.
       - key: TEST_MODE
         value: "1"
+      # საჯარო გადახდის ბმული (2 ₾), მომხმარებლები მაინც ხედავენ
+      - key: KEEPZ_PAY_LINK
+        value: https://tiny.keepz.me/253drmc7
+      - key: SMS_SENDER
+        value: GuessMe
       # ამ მნიშვნელობებს Render თვითონ გკითხავს. აქ არასოდეს ჩაწერო.
       - key: CONTACT_EMAIL
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
-      - key: KEEPZ_PAY_LINK
-        sync: false
       - key: SMSOFFICE_KEY
-        sync: false
-      - key: SMS_SENDER
         sync: false
