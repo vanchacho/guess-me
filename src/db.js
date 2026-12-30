@@ -15,7 +15,7 @@ export function openDb(path) {
       text TEXT,
       -- pending | declined | expired | failed | sending | sent | refunding | refunded | review
       status TEXT NOT NULL,
-      bank_id TEXT UNIQUE,
+      payment_id TEXT UNIQUE,
       note TEXT,
       reported INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,

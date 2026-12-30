@@ -5,8 +5,9 @@ export const RETENTION_DAYS = 30;
 export const REPORTED_RETENTION_DAYS = 180;
 
 const REQUIRED = [
-  'BASE_URL', 'CONTACT_EMAIL', 'BOG_CLIENT_ID', 'BOG_CLIENT_SECRET', 'SMSOFFICE_KEY', 'SMS_SENDER',
+  'BASE_URL', 'CONTACT_EMAIL', 'KEEPZ_INTEGRATOR_ID', 'KEEPZ_RECEIVER_ID', 'KEEPZ_PUBLIC_KEY', 'KEEPZ_PRIVATE_KEY',
 ];
+const REQUIRED_LIVE = ['SMSOFFICE_KEY', 'SMS_SENDER'];
 
 export function loadConfig(input, demo) {
   // Render provides the public address itself; BASE_URL overrides it for a custom domain.
@@ -19,17 +20,22 @@ export function loadConfig(input, demo) {
     };
   }
   // Refuse to start half-configured: falling back to demo payments would send free SMS.
-  const missing = REQUIRED.filter((k) => !env[k]);
+  // Test payments cost nothing, so in test mode SMS is only printed to the log.
+  const test = env.KEEPZ_TEST === '1';
+  const missing = [...REQUIRED, ...(test ? [] : REQUIRED_LIVE)].filter((k) => !env[k]);
   if (missing.length) throw new Error(`.env-ში აკლია: ${missing.join(', ')}. სატესტოდ გამოიყენე: npm run demo`);
   const baseUrl = env.BASE_URL.replace(/\/+$/, '');
-  if (!baseUrl.startsWith('https://')) throw new Error('BASE_URL უნდა იწყებოდეს https://-ით (ბანკის მოთხოვნაა)');
-  if (!/^[A-Za-z0-9.-]{1,11}$/.test(env.SMS_SENDER)) throw new Error('SMS_SENDER: მაქს. 11 ლათინური სიმბოლო/ციფრი');
+  if (!baseUrl.startsWith('https://')) throw new Error('BASE_URL უნდა იწყებოდეს https://-ით (გადახდისთვის საჭიროა)');
+  if (!test && !/^[A-Za-z0-9.-]{1,11}$/.test(env.SMS_SENDER)) throw new Error('SMS_SENDER: მაქს. 11 ლათინური სიმბოლო/ციფრი');
   return {
-    demo: false, port, baseUrl,
+    demo: false, test, port, baseUrl,
     dbPath: env.DB_PATH || './data/guessme.db',
     clientIpHeader: (env.CLIENT_IP_HEADER || '').toLowerCase(),
     contactEmail: env.CONTACT_EMAIL,
-    bog: { id: env.BOG_CLIENT_ID, secret: env.BOG_CLIENT_SECRET },
+    keepz: {
+      test, integratorId: env.KEEPZ_INTEGRATOR_ID, receiverId: env.KEEPZ_RECEIVER_ID,
+      publicKey: env.KEEPZ_PUBLIC_KEY, privateKey: env.KEEPZ_PRIVATE_KEY,
+    },
     sms: { key: env.SMSOFFICE_KEY, sender: env.SMS_SENDER },
   };
 }

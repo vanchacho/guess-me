@@ -9,10 +9,10 @@ export class UserError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
 }
 
-export function createService({ db, bank, sendSms, baseUrl, now = Date.now, log = console.error }) {
+export function createService({ db, payments, sendSms, baseUrl, now = Date.now, log = console.error }) {
   const get = db.prepare('SELECT * FROM messages WHERE id = ?');
   const byToken = db.prepare('SELECT * FROM messages WHERE block_token = ?');
-  const byBank = db.prepare('SELECT * FROM messages WHERE bank_id = ?');
+  const byPayment = db.prepare('SELECT * FROM messages WHERE payment_id = ?');
   const isBlocked = db.prepare('SELECT 1 FROM blocked WHERE phone = ?');
   const recent = db.prepare(`SELECT count(*) n FROM messages
     WHERE phone = ? AND id <> ? AND settled_at > ? AND status IN ('sending','sent','review')`);
@@ -39,21 +39,21 @@ export function createService({ db, bank, sendSms, baseUrl, now = Date.now, log 
     db.prepare('INSERT INTO messages (id, block_token, phone, text, status, created_at) VALUES (?,?,?,?,?,?)')
       .run(id, randomBytes(8).toString('base64url'), phone, text, 'pending', now());
     try {
-      const { bankId, url } = await bank.createOrder(id);
-      db.prepare('UPDATE messages SET bank_id = ? WHERE id = ?').run(bankId, id);
+      const { paymentId, url } = await payments.createOrder(id);
+      db.prepare('UPDATE messages SET payment_id = ? WHERE id = ?').run(paymentId, id);
       return { id, url };
     } catch (e) {
       log(`create ${id}: ${e.message}`);
-      move(id, 'pending', 'failed', 'bank order');
-      throw new UserError('ბანკთან დაკავშირება ვერ მოხერხდა. თანხა არ ჩამოგჭრია, სცადე ცოტა ხანში.', 502);
+      move(id, 'pending', 'failed', 'payment order');
+      throw new UserError('გადახდის სისტემასთან დაკავშირება ვერ მოხერხდა. თანხა არ ჩამოგჭრია, სცადე ცოტა ხანში.', 502);
     }
   }
 
   async function refund(row, note) {
     if (!move(row.id, 'sending', 'refunding', note)) return;
     try {
-      await bank.refund(row.bank_id);
-      move(row.id, 'refunding', 'refunded', note);
+      await payments.refund(row.payment_id);
+      // Stays 'refunding' until the sweep sees Keepz confirm it.
     } catch (e) {
       log(`REFUND FAILED ${row.id}: ${e.message}`);
       move(row.id, 'refunding', 'review', `refund failed; ${note}`);
@@ -62,7 +62,7 @@ export function createService({ db, bank, sendSms, baseUrl, now = Date.now, log 
 
   async function deliver(row) {
     // Recipient may have blocked, or hit the limit, while the sender was paying.
-    if (refusal(row.phone, row.id)) return refund(row, 'recipient unavailable');
+    if (!row.phone || refusal(row.phone, row.id)) return refund(row, 'recipient unavailable');
     const content = `${row.text}\n\nანონიმური SMS, Guess Me. დაბლოკვა: ${baseUrl}/b/${row.block_token}`;
     const { result, note } = await sendSms({ phone: row.phone, content, reference: row.id });
     if (result === 'sent') move(row.id, 'sending', 'sent');
@@ -70,20 +70,32 @@ export function createService({ db, bank, sendSms, baseUrl, now = Date.now, log 
     else { log(`REVIEW ${row.id}: ${note}`); move(row.id, 'sending', 'review', note); }
   }
 
-  /** Asks the bank for the truth; callbacks and redirects are only hints to call this. */
+  /** Asks Keepz for the truth; callbacks and redirects are only hints to call this. */
   async function reconcile(row) {
-    if (!row || row.status !== 'pending' || !row.bank_id) return;
+    // 'expired' is only our own cut-off: a late payment must still be delivered or refunded.
+    if (!row?.payment_id || !['pending', 'expired', 'refunding'].includes(row.status)) return;
     db.prepare('UPDATE messages SET checked_at = ? WHERE id = ?').run(now(), row.id);
-    const { state } = await bank.getPayment(row.bank_id, row.id);
-    if (state === 'declined') move(row.id, 'pending', 'declined');
-    else if (state === 'mismatch') {
-      if (move(row.id, 'pending', 'review', 'amount mismatch')) log(`REVIEW ${row.id}: amount mismatch`);
-    } else if (state === 'paid' && move(row.id, 'pending', 'sending')) await deliver(row);
+    const state = await payments.getPayment(row.payment_id);
+    const from = row.status;
+    if (from === 'refunding') {
+      if (state === 'refunded') move(row.id, from, 'refunded', row.note);
+      else if (state === 'unexpected' || now() - row.settled_at > DAY) {
+        if (move(row.id, from, 'review', `refund not confirmed; ${row.note}`)) log(`REFUND NOT CONFIRMED ${row.id}`);
+      }
+    } else if (state === 'paid') {
+      if (move(row.id, from, 'sending')) await deliver(row);
+    } else if (state === 'declined') move(row.id, from, 'declined');
+    else if (state === 'failed') {
+      // The customer may retry on the same checkout page, so keep watching this order.
+      db.prepare("UPDATE messages SET note = 'failed' WHERE id = ? AND status = 'pending'").run(row.id);
+    } else if (state === 'refunded' || state === 'unexpected') {
+      if (move(row.id, from, 'review', `payment ${state}`)) log(`REVIEW ${row.id}: payment ${state}`);
+    }
   }
 
   return {
     create,
-    reconcileByBankId: (bankId) => reconcile(byBank.get(bankId)),
+    reconcileByPaymentId: (paymentId) => reconcile(byPayment.get(paymentId)),
 
     async status(id) {
       const row = get.get(id);
@@ -92,7 +104,7 @@ export function createService({ db, bank, sendSms, baseUrl, now = Date.now, log 
         await reconcile(row).catch((e) => log(`check ${id}: ${e.message}`));
       }
       const r = get.get(id);
-      return { status: r.status, phone: r.phone && maskPhone(r.phone) };
+      return { status: r.status === 'pending' && r.note === 'failed' ? 'declined' : r.status, phone: r.phone && maskPhone(r.phone) };
     },
 
     findBlock(token) {
@@ -107,15 +119,15 @@ export function createService({ db, bank, sendSms, baseUrl, now = Date.now, log 
       if (report) db.prepare('UPDATE messages SET reported = 1 WHERE id = ?').run(row.id);
     },
 
-    /** After a crash we cannot know whether the SMS or refund went out. */
+    /** After a crash we cannot know whether the SMS went out. */
     recover() {
-      const n = db.prepare("UPDATE messages SET status = 'review', note = 'interrupted' WHERE status IN ('sending','refunding')").run().changes;
+      const n = db.prepare("UPDATE messages SET status = 'review', note = 'interrupted' WHERE status = 'sending'").run().changes;
       if (n) log(`REVIEW: ${n} interrupted messages`);
     },
 
     async sweep() {
       const t = now();
-      const rows = db.prepare("SELECT * FROM messages WHERE status = 'pending'").all();
+      const rows = db.prepare("SELECT * FROM messages WHERE status IN ('pending','refunding')").all();
       for (const row of rows) {
         const age = t - row.created_at;
         // Check often at first, then progressively less.

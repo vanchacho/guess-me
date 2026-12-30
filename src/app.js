@@ -41,11 +41,11 @@ async function readJson(req) {
   return j;
 }
 
-export function createApp({ service, config, demoBank, log = console.error }) {
+export function createApp({ service, config, payments, demoPayments, log = console.error }) {
   const escaped = config.contactEmail.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   const pages = Object.fromEntries([...Object.values(ROUTES), 'block.html', 'demo-pay.html', 'demo-pay.js']
     .map((n) => [n, file(n).replaceAll('{{CONTACT_EMAIL}}', escaped)
-      .replaceAll('{{DEMO}}', config.demo ? '<p class="demo">სატესტო რეჟიმი: ფული არ იხდება და SMS არ იგზავნება.</p>' : '')]));
+      .replaceAll('{{DEMO}}', config.demo || config.test ? '<p class="demo">სატესტო რეჟიმი: ფული არ იხდება და SMS არ იგზავნება.</p>' : '')]));
   const allowCreate = rateLimiter(10, 60 * 60_000);
   const allowOther = rateLimiter(120, 60_000);
 
@@ -63,14 +63,16 @@ export function createApp({ service, config, demoBank, log = console.error }) {
       if (ROUTES[path]) return page(ROUTES[path]);
       if (path === '/healthz') return json(200, { ok: true });
       if (/^\/b\/[\w-]+$/.test(path)) return page('block.html');
-      if (demoBank && path === '/demo-pay') return page('demo-pay.html');
-      if (demoBank && path === '/demo-pay.js') return page('demo-pay.js');
+      if (demoPayments && path === '/demo-pay') return page('demo-pay.html');
+      if (demoPayments && path === '/demo-pay.js') return page('demo-pay.js');
     }
     if (path.startsWith('/api/')) {
-      if (path === '/api/bank-callback' && req.method === 'POST') {
-        const id = (await readJson(req)).body?.order_id;
-        // On failure the bank gets a 500 and retries; the sweep covers us either way.
-        if (typeof id === 'string') await service.reconcileByBankId(id);
+      if (path === '/api/payment-callback' && req.method === 'POST') {
+        const body = await readJson(req);
+        let id;
+        try { id = payments.callbackPaymentId(body); } catch { throw new UserError('Unreadable callback.'); }
+        // Anyone can post here, so this only triggers a check with Keepz itself.
+        if (id) await service.reconcileByPaymentId(id);
         return json(200, { ok: true });
       }
       if (!allowOther(ip(req))) throw new UserError('ძალიან ბევრი მოთხოვნა. სცადე ერთ წუთში.', 429);
@@ -91,9 +93,9 @@ export function createApp({ service, config, demoBank, log = console.error }) {
         service.block(m[1], (await readJson(req)).report === true);
         return json(200, { ok: true });
       }
-      if (demoBank && path === '/api/demo-pay' && req.method === 'POST') {
+      if (demoPayments && path === '/api/demo-pay' && req.method === 'POST') {
         const b = await readJson(req);
-        demoBank.demoSet(String(b.id), b.pay === true ? 'paid' : 'declined');
+        demoPayments.demoSet(String(b.id), b.pay === true ? 'paid' : 'declined');
         return json(200, { ok: true });
       }
     }

@@ -32,7 +32,11 @@ $('form').addEventListener('submit', async (e) => {
       body: JSON.stringify({ text, phone: $('phone').value, agree: true }),
     });
     const j = await res.json();
-    if (res.ok) return location.assign(j.url);
+    if (res.ok) {
+      // Keepz returns the customer to a fixed address without the order id.
+      try { localStorage.setItem('order', j.id); } catch { /* private mode */ }
+      return location.assign(j.url);
+    }
     fail(j.error);
   } catch { fail('კავშირი ვერ დამყარდა. შეამოწმე ინტერნეტი და სცადე თავიდან.'); }
   $('submit').disabled = false;

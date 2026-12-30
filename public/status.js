@@ -1,12 +1,14 @@
 const $ = (id) => document.getElementById(id);
-const id = new URLSearchParams(location.search).get('id') ?? '';
+let id = new URLSearchParams(location.search).get('id');
+try { id ||= localStorage.getItem('order'); } catch { /* private mode */ }
+id ||= '';
 const TEXT = {
   sent: ['გაიგზავნა', (p) => `შეტყობინება ოპერატორს გადაეცა და ${p ? `ნომერზე ${p}` : 'ადრესატთან'} მალე მივა.`],
   declined: ['გადახდა არ შესრულდა', () => 'SMS არ გაგზავნილა. შეგიძლია თავიდან სცადო.'],
   expired: ['გადახდის დრო ამოიწურა', () => 'SMS არ გაგზავნილა. შეგიძლია თავიდან სცადო.'],
-  failed: ['ბანკთან დაკავშირება ვერ მოხერხდა', () => 'თანხა არ ჩამოგჭრია. სცადე ცოტა ხანში.'],
-  refunding: ['SMS ვერ გაიგზავნა', () => 'თანხას გიბრუნებთ.'],
-  refunded: ['SMS ვერ გაიგზავნა', () => '2 ₾-ის დაბრუნება დაწყებულია. ბარათზე ასახვას ბანკი რამდენიმე დღეს ანდომებს.'],
+  failed: ['გადახდის სისტემასთან დაკავშირება ვერ მოხერხდა', () => 'თანხა არ ჩამოგჭრია. სცადე ცოტა ხანში.'],
+  refunding: ['SMS ვერ გაიგზავნა', () => '2 ₾-ის დაბრუნება მოვითხოვეთ. ასახვას შეიძლება რამდენიმე დღე დასჭირდეს.'],
+  refunded: ['SMS ვერ გაიგზავნა', () => '2 ₾ დაგიბრუნდა. ასახვას შეიძლება რამდენიმე დღე დასჭირდეს.'],
   review: ['გაგზავნა ვერ დადასტურდა', () => `შეტყობინებას ხელით შევამოწმებთ. თუ კითხვა გაქვს, მოგვწერე და მიუთითე კოდი ${id}.`],
 };
 function show(title, info) {
@@ -23,7 +25,7 @@ async function poll() {
     if (res.status === 404) return show('შეტყობინება ვერ მოიძებნა', 'შეამოწმე ბმული ან დაწერე ახალი შეტყობინება.');
     if (TEXT[j.status]) {
       show(TEXT[j.status][0], TEXT[j.status][1](j.phone));
-      if (j.status !== 'refunding') return;
+      return;
     }
   } catch { /* temporary network problem: keep polling */ }
   if (++tries < 60) setTimeout(poll, tries < 10 ? 2500 : 6000);

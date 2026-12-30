@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../src/db.js';
 import { createService } from '../src/service.js';
-import { createBank } from '../src/bank.js';
+import { generateKeyPairSync } from 'node:crypto';
+import { createEnvelope, createKeepz } from '../src/keepz.js';
 import { createSms } from '../src/sms.js';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
@@ -11,13 +12,13 @@ import { checkText, normalizePhone } from '../src/validate.js';
 function setup({ sms = 'sent', refundFails = false } = {}) {
   const s = { state: 'pending', sent: [], refunds: [], t: Date.now() };
   const db = openDb(':memory:');
-  const bank = {
-    createOrder: async (id) => ({ bankId: `b-${id}`, url: 'https://bank/x' }),
-    getPayment: async () => ({ state: s.state }),
+  const payments = {
+    createOrder: async (id) => ({ paymentId: `b-${id}`, url: 'https://bank/x' }),
+    getPayment: async () => s.state,
     refund: async (id) => { if (refundFails) throw new Error('x'); s.refunds.push(id); },
   };
   const service = createService({
-    db, bank, baseUrl: 'https://g.ge', now: () => s.t, log() {},
+    db, payments, baseUrl: 'https://g.ge', now: () => s.t, log() {},
     sendSms: async (m) => { s.sent.push(m); return { result: sms }; },
   });
   const make = () => service.create({ phone: '555123456', text: 'გამარჯობა', agree: true });
@@ -47,7 +48,7 @@ test('concurrent callbacks send exactly one SMS', async () => {
   const { s, service, make, st } = setup();
   const { id } = await make();
   s.state = 'paid';
-  await Promise.all(Array.from({ length: 5 }, () => service.reconcileByBankId(`b-${id}`)));
+  await Promise.all(Array.from({ length: 5 }, () => service.reconcileByPaymentId(`b-${id}`)));
   await service.status(id);
   assert.equal(s.sent.length, 1);
   assert.equal(st(id).status, 'sent');
@@ -63,11 +64,11 @@ test('declined payment sends nothing', async () => {
 });
 
 test('rejected SMS is refunded, unknown is not', async () => {
-  for (const [sms, status, refunds] of [['rejected', 'refunded', 1], ['unknown', 'review', 0]]) {
+  for (const [sms, status, refunds] of [['rejected', 'refunding', 1], ['unknown', 'review', 0]]) {
     const { s, service, make, st } = setup({ sms });
     const { id } = await make();
     s.state = 'paid';
-    await service.reconcileByBankId(`b-${id}`);
+    await service.reconcileByPaymentId(`b-${id}`);
     assert.equal(st(id).status, status);
     assert.equal(s.refunds.length, refunds);
   }
@@ -77,7 +78,7 @@ test('failed refund goes to review', async () => {
   const { s, service, make, st } = setup({ sms: 'rejected', refundFails: true });
   const { id } = await make();
   s.state = 'paid';
-  await service.reconcileByBankId(`b-${id}`);
+  await service.reconcileByPaymentId(`b-${id}`);
   assert.equal(st(id).status, 'review');
 });
 
@@ -86,8 +87,8 @@ test('blocking refunds in-flight and refuses new messages', async () => {
   const a = await make();
   service.block(st(a.id).block_token, true);
   s.state = 'paid';
-  await service.reconcileByBankId(`b-${a.id}`);
-  assert.equal(st(a.id).status, 'refunded');
+  await service.reconcileByPaymentId(`b-${a.id}`);
+  assert.equal(st(a.id).status, 'refunding');
   assert.equal(s.sent.length, 0);
   assert.equal(st(a.id).reported, 1);
   await assert.rejects(make(), { status: 409 });
@@ -98,7 +99,7 @@ test('daily limit holds even for orders created in parallel', async () => {
   const ids = [];
   for (let i = 0; i < 5; i++) ids.push((await make()).id);
   s.state = 'paid';
-  for (const id of ids) await service.reconcileByBankId(`b-${id}`);
+  for (const id of ids) await service.reconcileByPaymentId(`b-${id}`);
   assert.equal(s.sent.length, 3);
   assert.equal(s.refunds.length, 2);
   await assert.rejects(make(), { status: 409 });
@@ -117,24 +118,67 @@ test('sweep delivers without a callback, then erases old data', async () => {
   assert.equal(st(id).phone, null);
 });
 
-test('bank adapter verifies amount, currency and order', async () => {
-  let receipt;
-  const calls = [];
-  const f = async (url, o) => {
-    calls.push({ url, ...o });
-    const body = url.includes('oauth2') ? { access_token: 't', expires_in: 300 }
-      : url.includes('/receipt/') ? receipt
-        : { id: 'B1', _links: { redirect: { href: 'https://payments.bog.ge/x' } } };
-    return { ok: true, status: 200, json: async () => body };
-  };
-  const bank = createBank({ bog: { id: 'i', secret: 's' }, baseUrl: 'https://g.ge' }, f);
-  assert.deepEqual(await bank.createOrder('o1'), { bankId: 'B1', url: 'https://payments.bog.ge/x' });
-  assert.equal(JSON.parse(calls[1].body).purchase_units.total_amount, 2);
-  const mk = (amt, cur = 'GEL', ext = 'o1', key = 'completed') => ({ external_order_id: ext, order_status: { key }, purchase_units: { transfer_amount: amt, currency_code: cur } });
-  for (const [r, want] of [[mk('2.00'), 'paid'], [mk('0.01'), 'mismatch'], [mk('2.00', 'USD'), 'mismatch'], [mk('2.00', 'GEL', 'zz'), 'mismatch'], [mk('2.00', 'GEL', 'o1', 'processing'), 'pending'], [mk('', 'GEL', 'o1', 'rejected'), 'declined']]) {
-    receipt = r;
-    assert.equal((await bank.getPayment('B1', 'o1')).state, want);
+test('refund is confirmed by Keepz, or flagged after a day', async () => {
+  for (const [state, wait, want] of [['refunded', 180_000, 'refunded'], ['paid', 180_000, 'refunding'], ['paid', 2 * 86400_000, 'review'], ['unexpected', 180_000, 'review']]) {
+    const { s, service, make, st } = setup({ sms: 'rejected' });
+    const { id } = await make();
+    s.state = 'paid';
+    await service.reconcileByPaymentId(`b-${id}`);
+    service.recover(); // a restart must not disturb a refund in progress
+    s.state = state; s.t += wait;
+    await service.sweep();
+    assert.equal(st(id).status, want);
+    assert.equal(s.sent.length, 1);
+    assert.equal(s.refunds.length, 1);
   }
+});
+
+test('failed attempt can be retried; late payment is still delivered', async () => {
+  const { s, service, make, st } = setup();
+  const { id } = await make();
+  s.state = 'failed';
+  assert.equal((await service.status(id)).status, 'declined');
+  s.t += 2 * 86400_000;
+  await service.sweep();
+  assert.equal(st(id).status, 'expired');
+  s.state = 'paid';
+  await service.reconcileByPaymentId(`b-${id}`);
+  assert.equal(st(id).status, 'sent');
+  assert.equal(s.sent.length, 1);
+});
+
+const pair = () => generateKeyPairSync('rsa', { modulusLength: 2048, publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
+
+test('keepz adapter: encrypted order, status, refund, callback', async () => {
+  const theirs = pair(); const ours = pair();
+  const remote = createEnvelope(ours.publicKey, theirs.privateKey); // Keepz's side
+  const calls = []; let status = 'SUCCESS';
+  const f = async (url, o) => {
+    const u = new URL(url);
+    const env = o.method === 'GET' ? Object.fromEntries(u.searchParams) : JSON.parse(o.body);
+    const p = remote.open(env);
+    calls.push({ host: u.host, path: u.pathname, identifier: env.identifier, p });
+    if (status === 'ERR') return { ok: false, status: 403, json: async () => ({ message: 'no', statusCode: 6038 }) };
+    return { ok: true, status: 200, json: async () => remote.seal({ integratorOrderId: p.integratorOrderId, urlForQR: 'https://pay.keepz.me/x', status }) };
+  };
+  const k = createKeepz({ keepz: { test: false, integratorId: 'I', receiverId: 'R', publicKey: theirs.publicKey, privateKey: ours.privateKey } }, f);
+  const { paymentId, url } = await k.createOrder('x');
+  assert.equal(url, 'https://pay.keepz.me/x');
+  assert.match(paymentId, /^[0-9a-f]{8}-[0-9a-f]{4}-4/);
+  assert.equal(calls[0].host, 'gateway.keepz.me');
+  assert.equal(calls[0].identifier, 'I');
+  assert.equal(calls[0].p.amount, 2);
+  assert.equal(calls[0].p.receiverId, 'R');
+  for (const [st, want] of [['SUCCESS', 'paid'], ['FAILED', 'failed'], ['EXPIRED', 'declined'], ['PROCESSING', 'pending'], ['REFUND_REQUESTED', 'pending'], ['REFUNDED_BY_INTEGRATOR', 'refunded'], ['REFUNDED_FAILED', 'unexpected']]) {
+    status = st;
+    assert.equal(await k.getPayment(paymentId), want);
+  }
+  await k.refund(paymentId);
+  assert.equal(calls.at(-1).p.amount, 2);
+  status = 'ERR';
+  await assert.rejects(k.refund(paymentId), /6038/);
+  assert.equal(k.callbackPaymentId({ integratorOrderId: 'z' }), 'z');
+  assert.equal(k.callbackPaymentId(remote.seal({ integratorOrderId: 'z' })), 'z');
 });
 
 test('sms adapter classifies responses', async () => {
@@ -146,15 +190,17 @@ test('sms adapter classifies responses', async () => {
 });
 
 test('config refuses to start without credentials', () => {
-  assert.throws(() => loadConfig({}, false), /BOG_CLIENT_ID/);
-  const full = { CONTACT_EMAIL: 'a@b.c', BOG_CLIENT_ID: 'i', BOG_CLIENT_SECRET: 's', SMSOFFICE_KEY: 'k', SMS_SENDER: 'GuessMe', RENDER_EXTERNAL_URL: 'https://x.onrender.com' };
+  assert.throws(() => loadConfig({}, false), /KEEPZ_INTEGRATOR_ID/);
+  const full = { CONTACT_EMAIL: 'a@b.c', KEEPZ_INTEGRATOR_ID: 'i', KEEPZ_RECEIVER_ID: 'r', KEEPZ_PUBLIC_KEY: 'p', KEEPZ_PRIVATE_KEY: 's', SMSOFFICE_KEY: 'k', SMS_SENDER: 'GuessMe', RENDER_EXTERNAL_URL: 'https://x.onrender.com' };
   assert.equal(loadConfig(full, false).baseUrl, 'https://x.onrender.com');
   assert.equal(loadConfig({ ...full, BASE_URL: 'https://g.ge' }, false).baseUrl, 'https://g.ge');
+  assert.throws(() => loadConfig({ ...full, SMSOFFICE_KEY: '' }, false), /SMSOFFICE_KEY/);
+  assert.equal(loadConfig({ ...full, SMSOFFICE_KEY: '', KEEPZ_TEST: '1' }, false).test, true);
 });
 
 test('HTTP: bad input, traversal, demo routes off in production', async (t) => {
   const { service } = setup();
-  const app = createApp({ service, config: { demo: false, contactEmail: 'a@b.c', clientIpHeader: 'cf-connecting-ip' }, demoBank: null, log() {} });
+  const app = createApp({ service, config: { demo: false, contactEmail: 'a@b.c', clientIpHeader: 'cf-connecting-ip' }, demoPayments: null, payments: { callbackPaymentId: (b) => { if (b.encryptedData) throw new Error('bad'); return b.integratorOrderId; } }, log() {} });
   await new Promise((r) => app.listen(0, '127.0.0.1', r));
   t.after(() => app.close());
   const base = `http://127.0.0.1:${app.address().port}`;
@@ -166,6 +212,9 @@ test('HTTP: bad input, traversal, demo routes off in production', async (t) => {
   assert.equal((await post('/api/messages', 'nope')).status, 400);
   assert.equal((await post('/api/messages', '{"phone":"1"}')).status, 400);
   assert.equal((await post('/api/messages', '{"phone":"555123456","text":"hi","agree":true}')).status, 201);
+
+  assert.equal((await post('/api/payment-callback', '{"integratorOrderId":"unknown"}')).status, 200);
+  assert.equal((await post('/api/payment-callback', '{"encryptedData":"junk"}')).status, 400);
 
   // The hourly limit is per visitor, not shared by everyone behind the proxy.
   const from = async (ip) => (await fetch(`${base}/api/messages`, {
