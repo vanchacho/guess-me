@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { createAdminAuth } from './admin.js';
 import { MAX_IMAGE } from './manual.js';
+import { qrSvg } from './qr.js';
 import { UserError } from './service.js';
 
 const pub = new URL('../public/', import.meta.url);
@@ -52,7 +53,9 @@ export function createApp({ service, config, payments, log = console.error }) {
   const auth = createAdminAuth(config);
   const pages = Object.fromEntries([...Object.values(ROUTES), 'block.html', 'demo-pay.html']
     .map((n) => [n, file(n).replaceAll('{{CONTACT_EMAIL}}', esc(config.contactEmail)).replaceAll('{{PAY_LINK}}', esc(config.payLink))
-      .replaceAll('{{DEMO}}', config.test ? '<p class="demo">სატესტო რეჟიმი: ფული არ იხდება და SMS არ იგზავნება.</p>' : '')]));
+      .replaceAll('{{DEMO}}', config.test ? '<p class="demo">დემო: SMS არ იგზავნება</p>' : '')]));
+  // A relative link (the test page) needs the site's own address to be scannable.
+  const qr = config.payLink ? qrSvg(new URL(config.payLink, config.baseUrl).href) : null;
   const allowCreate = rateLimiter(10, 60 * 60_000);
   const allowProof = rateLimiter(15, 60 * 60_000);
   const allowLogin = rateLimiter(10, 15 * 60_000);
@@ -95,6 +98,7 @@ export function createApp({ service, config, payments, log = console.error }) {
 
     if (req.method === 'GET') {
       if (ROUTES[path]) return page(ROUTES[path]);
+      if (path === '/qr.svg' && qr) return send(200, qr, TYPES.svg);
       if (path === '/healthz') return json(200, { ok: true });
       if (/^\/b\/[\w-]+$/.test(path)) return page('block.html');
       if (config.test && path === '/demo-pay') return page('demo-pay.html');

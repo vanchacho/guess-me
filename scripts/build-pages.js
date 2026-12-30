@@ -1,14 +1,17 @@
 // Builds docs/, the static demo that GitHub Pages serves. Run: npm run pages
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { qrSvg } from '../src/qr.js';
 
 const root = new URL('../', import.meta.url);
 const at = (p) => new URL(p, root);
-const banner = '<p class="demo">დემო ვერსია: ფული არ იხდება, სურათი არსად იტვირთება და SMS არ იგზავნება.</p>';
+const banner = '<p class="demo">დემო: SMS არ იგზავნება</p>';
 
 rmSync(at('docs/'), { recursive: true, force: true });
 mkdirSync(at('docs/'));
 writeFileSync(at('docs/.nojekyll'), '');
 for (const f of ['icon.svg', 'style.css']) copyFileSync(at(`public/${f}`), at(`docs/${f}`));
+// Not the real payment code: nobody should pay a page that cannot send the SMS.
+writeFileSync(at('docs/qr.svg'), qrSvg('https://vanchacho.github.io/guess-me/demo-pay.html'));
 copyFileSync(at('scripts/pages-demo.js'), at('docs/demo.js'));
 writeFileSync(at('docs/validate.js'), readFileSync(at('src/validate.js'), 'utf8')
   .replace("import { MAX_TEXT } from './config.js';", 'const MAX_TEXT = 160;'));
@@ -25,9 +28,10 @@ for (const f of ['index', 'pay', 'status', 'rules', 'demo-pay']) {
   writeFileSync(at(`docs/${f}.html`), html);
 }
 for (const f of ['index', 'pay', 'status']) {
-  const js = readFileSync(at(`public/${f}.js`), 'utf8')
+  let js = readFileSync(at(`public/${f}.js`), 'utf8')
     .replaceAll("'/api/", "'api/").replaceAll('`/api/', '`api/')
     .replaceAll('`/status?', '`status.html?').replaceAll('`/pay?', '`pay.html?');
+  if (f === 'status') js = js.replace(/sent: \[.*\],/, "sent: ['დემო დასრულდა', () => 'SMS არ გაგზავნილა.'],");
   if (/['`]\/[a-z]/.test(js)) throw new Error(`${f}.js: unconverted path`);
   writeFileSync(at(`docs/${f}.js`), js);
 }

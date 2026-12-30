@@ -15,7 +15,6 @@
 <main class="home">
   <div class="pitch">
     <h1>უთხარი ისე, რომ ვერ გამოიცნოს</h1>
-    <p>დაწერე შეტყობინება და მიუთითე ნომერი. ადრესატი მიიღებს SMS-ს, შენს ნომერსა და სახელს კი ვერ დაინახავს.</p>
   </div>
   <form id="form" novalidate>
     <div class="bubble">
@@ -24,17 +23,16 @@
         <g class="lid"><ellipse cx="74" cy="56" rx="29" ry="21" fill="#fff"/><ellipse cx="196" cy="56" rx="29" ry="21" fill="#fff"/><g id="pupils"><circle cx="74" cy="57" r="11" fill="#2340e8"/><circle cx="196" cy="57" r="11" fill="#2340e8"/></g></g>
       </svg>
       <label for="text">შეტყობინება</label>
-      <textarea id="text" name="text" placeholder="დიდი ხანია მინდოდა მეთქვა…" aria-describedby="hint count" required></textarea>
-      <div class="meta"><span id="hint">ბმულებისა და ნომრების გარეშე</span><span id="count">0 / 160</span></div>
+      <textarea id="text" name="text" placeholder="დიდი ხანია მინდოდა მეთქვა…" aria-describedby="count" required></textarea>
+      <div class="meta"><span id="count">0 / 160</span></div>
     </div>
     <div class="to">
       <label for="phone">ვის ვუგზავნით?</label>
       <div class="phone"><span>+995</span><input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="off" placeholder="555 12 34 56" required></div>
     </div>
-    <label class="agree"><input id="agree" type="checkbox"><span>ვეთანხმები <a href="/rules" target="_blank">წესებს</a>: არ ვაგზავნი მუქარას, შეურაცხყოფასა და თაღლითურ შეტყობინებას.</span></label>
+    <label class="agree"><input id="agree" type="checkbox"><span>ვეთანხმები <a href="/rules" target="_blank">წესებს</a></span></label>
     <p class="error" id="error" role="alert" hidden></p>
-    <button id="submit">გადახდაზე გადასვლა, 2 ₾</button>
-    <p class="note">გადაიხდი Keepz-ით, შენი ბანკის აპიდან, და ატვირთავ სქრინშოტს. გადახდის შემოწმების შემდეგ SMS გაიგზავნება. SMS-ს ბოლოში ემატება ბმული, რომლითაც ადრესატს დაბლოკვა შეუძლია.</p>
+    <button id="submit">გაგზავნა, 2 ₾</button>
   </form>
 </main>
 <footer><a href="/rules">წესები და კონფიდენციალურობა</a><a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a></footer>

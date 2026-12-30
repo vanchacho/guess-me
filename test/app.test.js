@@ -255,6 +255,9 @@ test('HTTP: bad input, traversal, demo routes off in production', async (t) => {
   assert.equal((await fetch(base)).status, 200);
   assert.equal((await fetch(`${base}/..%2f.env`)).status, 404);
   assert.equal((await fetch(`${base}/demo-pay`)).status, 404);
+  const qr = await fetch(`${base}/qr.svg`);
+  assert.equal(qr.headers.get('content-type'), 'image/svg+xml; charset=utf-8');
+  assert.match(await qr.text(), /^<svg/);
   assert.equal((await post('/api/demo-pay', '{}')).status, 404);
   assert.equal((await post('/api/messages', 'nope')).status, 400);
   assert.equal((await post('/api/messages', '{"phone":"1"}')).status, 400);

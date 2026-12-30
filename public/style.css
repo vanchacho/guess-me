@@ -43,7 +43,7 @@ textarea { display: block; resize: none; min-height: 132px; margin-top: 6px; fon
 textarea:focus-visible, .phone input:focus-visible { outline: 0; }
 .bubble:focus-within, .phone:focus-within { box-shadow: 0 0 0 3px var(--blue); }
 ::placeholder { color: #6f6b60; opacity: 1; }
-.meta { display: flex; justify-content: space-between; gap: 16px; font-size: 14px; color: #5f5b50; }
+.meta { display: flex; justify-content: flex-end; gap: 16px; font-size: 14px; color: #5f5b50; }
 #count { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .to { margin-top: 22px; display: grid; gap: 6px; }
@@ -71,6 +71,7 @@ button:disabled { opacity: .6; cursor: progress; }
 .step { gap: 12px; justify-items: start; width: 100%; display: grid; }
 .step + .step { border-top: 2px solid var(--field); padding-top: 24px; }
 .step h2 { font-size: 22px; }
+.qr { width: min(240px, 100%); height: auto; border: 2px solid var(--field); border-radius: 18px; }
 input[type=file] { font: inherit; font-size: 16px; width: 100%; padding: 14px; border: 2px dashed var(--ink); border-radius: 18px; }
 input[type=file]::file-selector-button { font: inherit; font-weight: 700; margin-right: 14px; padding: 10px 16px; border: 0; border-radius: 12px; background: var(--field); cursor: pointer; }
 .rules { gap: 14px; }
