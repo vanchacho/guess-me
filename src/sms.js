@@ -1,22 +1,34 @@
-// smsoffice.ge. Result is one of:
+// sender.ge. Result is one of:
 //   sent     accepted by the gateway
-//   rejected definitely not sent, safe to refund
+//   rejected this message can never be delivered, safe to refund
+//   retry    not sent because of our own account (key, balance, limit); can be sent again later
 //   unknown  may have been sent; never retry or refund automatically
-export function createSms({ sms }, fetchFn = fetch) {
-  return async function send({ phone, content, reference }) {
+const FINAL = {
+  'destination incorrect': 'ნომერი არასწორია',
+  'sms subscription has been canceled': 'მიმღებს SMS-ები გათიშული აქვს',
+  'message length incorrect': 'ტექსტი ძალიან გრძელია',
+};
+const OURS = {
+  401: 'sender.ge: API გასაღები არასწორია', 402: 'sender.ge: ბალანსი ამოიწურა, შეავსე',
+  403: 'sender.ge: ანგარიში ამ SMS-ს არ უშვებს', 429: 'sender.ge: დღიური ლიმიტი ამოიწურა',
+};
+
+export function createSms({ smsKey }, fetchFn = fetch) {
+  return async function send({ phone, content }) {
     try {
-      const res = await fetchFn('https://smsoffice.ge/api/v2/send/', {
+      const res = await fetchFn('https://sender.ge/api/send.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        // `urgent` is deliberately absent: it would bypass the operator's stop list.
-        body: new URLSearchParams({ key: sms.key, destination: phone, sender: sms.sender, content, reference }),
+        // smsno 2: a personal message, not advertising. The sender name is set in the sender.ge account.
+        // `priority` is deliberately absent: it would bypass the recipient's opt-out.
+        body: new URLSearchParams({ apikey: smsKey, smsno: '2', destination: phone.replace(/^995/, ''), content }),
         signal: AbortSignal.timeout(20_000),
       });
-      if (!res.ok) return { result: 'unknown', note: `SMS HTTP ${res.status}` };
-      const j = await res.json();
-      if (j.Success === true && j.ErrorCode === 0) return { result: 'sent' };
-      if (Number.isInteger(j.ErrorCode) && j.ErrorCode > 0) return { result: 'rejected', note: `SMS code ${j.ErrorCode}` };
-      return { result: 'unknown', note: `SMS code ${j.ErrorCode}` };
+      const j = await res.json().catch(() => null);
+      if (res.ok) return j?.data?.[0]?.messageId ? { result: 'sent' } : { result: 'unknown', note: 'SMS: გაურკვეველი პასუხი' };
+      if (res.status === 403 && Object.hasOwn(FINAL, j?.message)) return { result: 'rejected', note: FINAL[j.message] };
+      if (OURS[res.status]) return { result: 'retry', note: OURS[res.status] };
+      return { result: 'unknown', note: `SMS HTTP ${res.status}` };
     } catch (e) {
       return { result: 'unknown', note: `SMS ${e.name}` };
     }

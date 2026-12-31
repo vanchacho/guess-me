@@ -6,7 +6,7 @@ export const REPORTED_RETENTION_DAYS = 180;
 
 const REQUIRED = ['BASE_URL', 'CONTACT_EMAIL', 'ADMIN_PASSWORD'];
 const REQUIRED_API = ['KEEPZ_INTEGRATOR_ID', 'KEEPZ_RECEIVER_ID', 'KEEPZ_PUBLIC_KEY', 'KEEPZ_PRIVATE_KEY'];
-const REQUIRED_LIVE = ['SMSOFFICE_KEY', 'SMS_SENDER'];
+const REQUIRED_LIVE = ['SENDER_GE_KEY'];
 
 const checks = (env) => ({ recipient: env.KEEPZ_RECIPIENT || 'v. a.', autoSend: env.AUTO_SEND === '1' });
 
@@ -31,7 +31,6 @@ export function loadConfig(input, demo) {
   if (missing.length) throw new Error(`.env-ში აკლია: ${missing.join(', ')}. სატესტოდ გამოიყენე: npm run demo`);
   const baseUrl = env.BASE_URL.replace(/\/+$/, '');
   if (!baseUrl.startsWith('https://')) throw new Error('BASE_URL უნდა იწყებოდეს https://-ით (გადახდისთვის საჭიროა)');
-  if (!test && !/^[A-Za-z0-9.-]{1,11}$/.test(env.SMS_SENDER)) throw new Error('SMS_SENDER: მაქს. 11 ლათინური სიმბოლო/ციფრი');
   if (env.ADMIN_PASSWORD.length < 12) throw new Error('ADMIN_PASSWORD: მინიმუმ 12 სიმბოლო');
   const payLink = test ? '/demo-pay' : env.KEEPZ_PAY_LINK;
   if (manual && !test && !/^https:\/\/([a-z0-9-]+\.)*keepz\.me\//.test(payLink)) throw new Error('KEEPZ_PAY_LINK უნდა იწყებოდეს https://...keepz.me/-ით');
@@ -45,6 +44,6 @@ export function loadConfig(input, demo) {
       test, integratorId: env.KEEPZ_INTEGRATOR_ID, receiverId: env.KEEPZ_RECEIVER_ID,
       publicKey: env.KEEPZ_PUBLIC_KEY, privateKey: env.KEEPZ_PRIVATE_KEY,
     },
-    sms: { key: env.SMSOFFICE_KEY, sender: env.SMS_SENDER },
+    smsKey: env.SENDER_GE_KEY,
   };
 }

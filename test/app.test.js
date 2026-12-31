@@ -186,12 +186,24 @@ test('keepz adapter: encrypted order, status, refund, callback', async () => {
   assert.equal(k.callbackPaymentId(remote.seal({ integratorOrderId: 'z' })), 'z');
 });
 
-test('sms adapter classifies responses', async () => {
-  const run = (json, ok = true) => createSms({ sms: { key: 'k', sender: 'GuessMe' } }, async () => ({ ok, status: ok ? 200 : 500, json: async () => json }))({ phone: '995555123456', content: 'x', reference: 'r' });
-  assert.equal((await run({ Success: true, ErrorCode: 0 })).result, 'sent');
-  assert.equal((await run({ Success: false, ErrorCode: 20 })).result, 'rejected');
-  assert.equal((await run({ Success: false, ErrorCode: -100 })).result, 'unknown');
-  assert.equal((await run({}, false)).result, 'unknown');
+test('sms adapter: request format and response classes', async () => {
+  let body;
+  const run = async (status, json) => (await createSms({ smsKey: 'k' }, async (url, o) => { body = Object.fromEntries(o.body); return new Response(JSON.stringify(json), { status }); })({ phone: '995555123456', content: 'x' })).result;
+  assert.equal(await run(200, { data: [{ messageId: 'm', statusId: 1, qnt: 1 }] }), 'sent');
+  assert.deepEqual(body, { apikey: 'k', smsno: '2', destination: '555123456', content: 'x' });
+  assert.equal(await run(200, {}), 'unknown');
+  assert.equal(await run(403, { message: 'destination incorrect' }), 'rejected');
+  assert.equal(await run(403, { message: 'sms subscription has been canceled' }), 'rejected');
+  for (const [code, message] of [[401, 'invalid apikey'], [402, 'overdraft'], [403, 'something else'], [429, 'limit']]) assert.equal(await run(code, { message }), 'retry');
+  assert.equal(await run(503, { message: 'Service Unavailable' }), 'unknown');
+  assert.equal((await createSms({ smsKey: 'k' }, async () => { throw new Error('net'); })({ phone: '995555123456', content: 'x' })).result, 'unknown');
+});
+
+test('manual: an empty SMS balance keeps the order, and it can be sent again', async () => {
+  const { s, service, make, st } = setup({ manual: true, sms: 'retry' });
+  const { id } = await make();
+  await service.addProof(id, PNG);
+  for (const n of [1, 2]) { await service.adminAct(id, 'approve'); assert.equal(st(id).status, 'checking'); assert.equal(s.sent.length, n); }
 });
 
 test('manual: nothing is sent until the owner approves, then exactly once', async () => {
@@ -234,11 +246,11 @@ test('manual: unpaid, refund, reused screenshot, bad actions', async () => {
 
 test('config refuses to start without credentials', () => {
   assert.throws(() => loadConfig({}, false), /ADMIN_PASSWORD/);
-  const full = { CONTACT_EMAIL: 'a@b.c', ADMIN_PASSWORD: 'long-enough-pw', KEEPZ_INTEGRATOR_ID: 'i', KEEPZ_RECEIVER_ID: 'r', KEEPZ_PUBLIC_KEY: 'p', KEEPZ_PRIVATE_KEY: 's', SMSOFFICE_KEY: 'k', SMS_SENDER: 'GuessMe', RENDER_EXTERNAL_URL: 'https://x.onrender.com' };
+  const full = { CONTACT_EMAIL: 'a@b.c', ADMIN_PASSWORD: 'long-enough-pw', KEEPZ_INTEGRATOR_ID: 'i', KEEPZ_RECEIVER_ID: 'r', KEEPZ_PUBLIC_KEY: 'p', KEEPZ_PRIVATE_KEY: 's', SENDER_GE_KEY: 'k', RENDER_EXTERNAL_URL: 'https://x.onrender.com' };
   assert.equal(loadConfig(full, false).baseUrl, 'https://x.onrender.com');
   assert.equal(loadConfig({ ...full, BASE_URL: 'https://g.ge' }, false).baseUrl, 'https://g.ge');
-  assert.throws(() => loadConfig({ ...full, SMSOFFICE_KEY: '' }, false), /SMSOFFICE_KEY/);
-  assert.equal(loadConfig({ ...full, SMSOFFICE_KEY: '', TEST_MODE: '1' }, false).test, true);
+  assert.throws(() => loadConfig({ ...full, SENDER_GE_KEY: '' }, false), /SENDER_GE_KEY/);
+  assert.equal(loadConfig({ ...full, SENDER_GE_KEY: '', TEST_MODE: '1' }, false).test, true);
   assert.throws(() => loadConfig({ ...full, KEEPZ_PRIVATE_KEY: '' }, false), /KEEPZ_PRIVATE_KEY/);
   assert.throws(() => loadConfig({ ...full, ADMIN_PASSWORD: 'short' }, false), /ADMIN_PASSWORD/);
   const manual = { ...full, KEEPZ_INTEGRATOR_ID: '' };

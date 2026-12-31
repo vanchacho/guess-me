@@ -38,7 +38,7 @@ export function createService({ db, payments, sendSms, baseUrl, readProof = null
     const no = refusal(phone);
     if (no) throw new UserError(no, 409);
 
-    const id = randomBytes(10).toString('hex'); // 20 chars: the gateway's reference limit
+    const id = randomBytes(10).toString('hex');
     db.prepare('INSERT INTO messages (id, block_token, phone, text, status, created_at) VALUES (?,?,?,?,?,?)')
       .run(id, randomBytes(8).toString('base64url'), phone, text, 'pending', now());
     try {
@@ -67,9 +67,11 @@ export function createService({ db, payments, sendSms, baseUrl, readProof = null
     // Recipient may have blocked, or hit the limit, while the sender was paying.
     if (!row.phone || refusal(row.phone, row.id)) return refund(row, 'recipient unavailable');
     const content = `${row.text}\n\nანონიმური SMS, Guess Me. დაბლოკვა: ${baseUrl}/b/${row.block_token}`;
-    const { result, note } = await sendSms({ phone: row.phone, content, reference: row.id });
+    const { result, note } = await sendSms({ phone: row.phone, content });
     if (result === 'sent') move(row.id, 'sending', 'sent');
-    else if (result === 'rejected') await refund(row, note);
+    // The owner fixes the account and presses send again.
+    else if (result === 'retry' && payments.manual) { log(`NOT SENT ${row.id}: ${note}`); move(row.id, 'sending', 'checking', note); }
+    else if (result === 'rejected' || result === 'retry') await refund(row, note);
     else { log(`REVIEW ${row.id}: ${note}`); move(row.id, 'sending', 'review', note); }
   }
 
