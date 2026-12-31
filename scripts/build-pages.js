@@ -16,6 +16,7 @@ writeFileSync(at('docs/qr.svg'), qrSvg(PAY_LINK));
 // An earlier QR code, possibly still cached or saved, points at this page.
 writeFileSync(at('docs/demo-pay.html'), `<!doctype html><meta charset="utf-8"><title>Guess Me</title><meta http-equiv="refresh" content="0;url=${PAY_LINK}"><a href="${PAY_LINK}">გადახდა</a>\n`);
 copyFileSync(at('scripts/pages-demo.js'), at('docs/demo.js'));
+copyFileSync(at('src/profanity.js'), at('docs/profanity.js'));
 writeFileSync(at('docs/validate.js'), readFileSync(at('src/validate.js'), 'utf8')
   .replace("import { MAX_TEXT } from './config.js';", 'const MAX_TEXT = 160;'));
 
@@ -40,7 +41,7 @@ for (const f of ['index', 'pay', 'status']) {
 }
 
 // Browsers keep files for a while. A version in each address makes them fetch changed ones.
-const names = ['icon.svg', 'style.css', 'qr.svg', 'demo.js', 'validate.js', 'index.js', 'pay.js', 'status.js'];
+const names = ['icon.svg', 'style.css', 'qr.svg', 'demo.js', 'validate.js', 'profanity.js', 'index.js', 'pay.js', 'status.js'];
 const version = createHash('sha256').update(names.map((n) => readFileSync(at(`docs/${n}`), 'utf8')).join()).digest('hex').slice(0, 8);
 for (const f of ['index', 'pay', 'status', 'rules']) {
   const page = at(`docs/${f}.html`);

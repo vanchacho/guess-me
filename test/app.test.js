@@ -8,7 +8,8 @@ import { createSms } from '../src/sms.js';
 import { createManualPayments } from '../src/manual.js';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
-import { createChecker, judge } from '../src/checker.js';
+import { judge, parse } from '../src/checker.js';
+import { createReader } from '../src/reader.js';
 import { checkText, normalizePhone } from '../src/validate.js';
 
 const PNG = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(200)]);
@@ -310,7 +311,7 @@ test('HTTP: admin needs the password; screenshots stay private', async (t) => {
 
 const TX = '1a2b3c4d-1111-4222-8333-abcdef012345';
 const T = Date.parse('2026-12-31T15:12:00+04:00');
-const GOOD = { screen: 'completed', evidence: 'x', amount: 2, currency: 'GEL', recipient: 'v. a..', transaction_id: TX, date_time: '2026-12-31T15:11', phone_clock: '3:11', tampering: null };
+const GOOD = { screen: 'completed', amount: 2, currency: 'GEL', recipient: 'v. a..', transaction_id: TX, date_time: '2026-12-31T15:11', phone_clock: '3:11' };
 const ORDER = { now: T, createdAt: T - 5 * 60_000, recipient: 'v. a.', usedTx: [] };
 
 test('judge: passes only when everything agrees', () => {
@@ -320,7 +321,7 @@ test('judge: passes only when everything agrees', () => {
   assert.equal(v({ date_time: null, phone_clock: '15:09' }), 'pass');
   for (const bad of [{ screen: 'before_confirmation' }, { screen: 'other' }, { screen: 'failed' }, { amount: 1 }, { amount: 2.01 }, { amount: 200 }, { currency: 'USD' },
     { recipient: 'someone else' }, { transaction_id: null }, { transaction_id: '1a2b3c4d' }, { date_time: '2026-12-30T15:11' }, { date_time: '2026-12-31T15:40' }]) assert.equal(v(bad), 'fail', JSON.stringify(bad));
-  for (const odd of [{ amount: null }, { recipient: null }, { date_time: null, phone_clock: null }, { date_time: null, phone_clock: '14:20' }, { date_time: null, phone_clock: '2:20' }, { tampering: 'patched text' }]) assert.equal(v(odd), 'review', JSON.stringify(odd));
+  for (const odd of [{ amount: null }, { recipient: null }, { date_time: null, phone_clock: null }, { date_time: null, phone_clock: '14:20' }, { date_time: null, phone_clock: '2:20' }]) assert.equal(v(odd), 'review', JSON.stringify(odd));
   assert.equal(v({}, { recipient: '' }), 'review');
   assert.equal(v({}, { usedTx: [TX] }), 'fail');
   assert.equal(v({ transaction_id: TX.replace('1a2b', '1a2d') }, { usedTx: [TX] }), 'fail'); // misread character
@@ -329,12 +330,39 @@ test('judge: passes only when everything agrees', () => {
   assert.equal(v({ date_time: null, phone_clock: '23:59' }, { now: midnight, createdAt: midnight - 5 * 60_000 }), 'pass');
 });
 
-const at = (s, over = {}) => ({ ...GOOD, date_time: new Date(s.t + 4 * 3600_000).toISOString().slice(0, 16), ...over });
-test('AI check: waits for the owner by default, sends by itself only when told to', async () => {
+
+const page = (over = {}) => { const o = { head: 'ტრანზაქცია შესრულდა', sum: '2 GEL', to: 'v. a..', id: TX, date: '31.12.2026 15:11', ...over };
+  return [`3:11 «8.\n«TBC Bank tT\n${o.head}\n${o.sum} წარმატებით გაიგზავნა მიმღებთან ${o.to}\n${o.date}\nID - ${o.id}\nდასრულება`]; };
+
+test('parse: real recogniser output, with its usual mistakes', () => {
+  const v = (texts, order) => judge(parse(texts, 'v. a.'), { ...ORDER, ...order }).verdict;
+  assert.equal(v(page()), 'pass');
+  // A misread name is settled by the second, Latin-only reading.
+  assert.equal(v([...page({ to: 'V.მ..' }), 'ID\nsent to v. a..']), 'review');
+  assert.equal(v([...page({ to: 'V.მ..' }), '2 was sent to v. a..']), 'pass');
+  const latin = (to) => `31\nHMo6 JgbM\n2 GEL BoM3o(hn00m 3ongdo360 80dmgdmasb ${to}\nID - ${TX}`;
+  assert.equal(v([...page({ to: 'V.მ..' }), latin('v. a..')]), 'pass');
+  assert.equal(v([...page({ to: 'V.მ..' }), latin('v. k..')]), 'review');
+  assert.equal(v([...page({ to: 'giorgi v. a..' }), latin('giorgi v. a..')]), 'fail');
+  assert.equal(parse([`ID - ${TX.replace('c', '¢')}`], 'v. a.').transaction_id, TX);
+  assert.equal(v([`15:07 PAY\nგადახდა წარმატებულია\n2™wassenttov.a\nID - ${TX.replace('4222', '4¢222')}\nDone`]), 'pass');
+  assert.equal(parse([page({ id: TX.replace('0', 'O') })[0]], 'v. a.').transaction_id, TX);
+  assert.equal(v([`3:10\nმიმღები შპს ქიფზ\nთანხა 2.00C\nსაკომისიო 0.00\nდანიშნულება Instant transfer\nგადახდა`]), 'fail');
+  assert.equal(v([`15:07\nგადარიცხვა\nთანხა\n2,00 C\nსაკომისიო\n0,00C\nგადახდის #\n${TX}\nდასრულება`]), 'fail');
+  assert.equal(v(['გადახდა დასრულებულია\nთქვენ მიიღეთ 2.0 GEL']), 'fail'); // no ID
+  assert.equal(v(page({ sum: '1 GEL' })), 'fail');
+  assert.equal(v(page({ to: 'giorgi beridze' })), 'fail');
+  assert.equal(v(page({ date: '30.12.2026 15:11' })), 'fail');
+  assert.equal(v([`15:07\nგადახდა უარყოფილია\n2 GEL\nID - ${TX}`]), 'fail');
+  assert.equal(v(['']), 'fail');
+});
+
+const when = (s) => { const d = new Date(s.t + 4 * 3600_000).toISOString(); return `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)} ${d.slice(11, 16)}`; };
+test('screenshot check: waits for the owner by default, sends by itself only when told to', async () => {
   for (const autoSend of [false, true]) {
-    let read;
-    const { s, service, make, st } = setup({ manual: true, recipient: 'v. a.', autoSend, readProof: async () => read });
-    read = at(s);
+    let texts;
+    const { s, service, make, st } = setup({ manual: true, recipient: 'v. a.', autoSend, readProof: async () => texts });
+    texts = page({ date: when(s) });
     const { id } = await make();
     await service.addProof(id, PNG);
     assert.equal(st(id).status, autoSend ? 'sent' : 'checking');
@@ -348,13 +376,12 @@ test('AI check: waits for the owner by default, sends by itself only when told t
   }
 });
 
-test('AI check: bad pictures can be retried, then the owner decides; errors never send', async () => {
-  let read;
-  const { s, service, make, st } = setup({ manual: true, recipient: 'v. a.', autoSend: true, readProof: async () => { if (!read) throw new Error('down'); return read; } });
-  read = at(s, { screen: 'before_confirmation' });
+test('screenshot check: bad pictures can be retried, then the owner decides; errors never send', async () => {
+  let texts = [''];
+  const { s, service, make, st } = setup({ manual: true, recipient: 'v. a.', autoSend: true, readProof: async () => { if (!texts) throw new Error('down'); return texts; } });
   const { id } = await make();
   for (const want of ['pending', 'pending', 'checking']) { await service.addProof(id, PNG); assert.equal(st(id).status, want); }
-  read = null;
+  texts = null;
   const b = (await make()).id;
   await service.addProof(b, PNG);
   assert.equal(st(b).status, 'checking');
@@ -362,26 +389,32 @@ test('AI check: bad pictures can be retried, then the owner decides; errors neve
   assert.equal(s.sent.length, 0);
 });
 
-test('AI check: an owner decision made meanwhile wins', async () => {
+test('screenshot check: an owner decision made meanwhile wins', async () => {
   let finish;
   const { s, service, make, st } = setup({ manual: true, recipient: 'v. a.', autoSend: true, readProof: () => new Promise((r) => { finish = r; }) });
   const { id } = await make();
   const done = service.addProof(id, PNG);
   await service.adminAct(id, 'unpaid');
-  finish(at(s));
+  finish(page({ date: when(s) }));
   await done;
   assert.equal(st(id).status, 'unpaid');
   assert.equal(s.sent.length, 0);
 });
 
-test('AI reader: rejects unusable replies and stops at the daily limit', async () => {
-  let reply = { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(GOOD) }] }; let calls = 0;
-  const read = createChecker({ aiKey: 'k' }, { beta: { messages: { create: async (p) => { calls++; assert.equal(p.messages[0].content[0].source.media_type, 'image/png'); return reply; } } } });
-  assert.equal((await read(PNG, 'image/png')).transaction_id, TX);
-  reply = { ...reply, stop_reason: 'refusal' };
-  await assert.rejects(read(PNG, 'image/png'), /refusal/);
-  reply = { stop_reason: 'end_turn', content: [{ type: 'text', text: '{"screen":"completed"}' }] };
-  await assert.rejects(read(PNG, 'image/png'), /incomplete/);
-  for (let i = 0; i < 400; i++) await read(PNG, 'image/png').catch(() => {});
-  assert.equal(calls, 300);
+test('reader: survives damaged and oversized pictures', async () => {
+  const reader = createReader();
+  const png = (w, h) => { const b = Buffer.alloc(300); Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').copy(b); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; };
+  await assert.rejects(reader.read(png(60000, 60000)), /size/);
+  await assert.rejects(reader.read(png(300, 300)));
+  await assert.rejects(reader.read(png(300, 300)));
+  await reader.close();
+});
+
+test('profanity: blocked in three languages, ordinary words are not', () => {
+  for (const t of ['ყლეო', 'შე ყლეო', 'მოგიტყან', 'დედას მოგიტყნავ', 'ყ ლ ე ო', 'ყ.ლ.ე.ო', 'ყლეეეო', 'ბოზი ხარ', 'ბოზიშვილო', 'ნაბოზვარო', 'ტრაკი', 'ტრაკში', 'ჩათლახო', 'ნაბიჭვარო', 'სირო', 'პიდარასტი', 'დებილო', 'ჩაგაჯვი',
+    'fuck', 'FUCK you', 'f*ck', 'f.u.c.k', 'fuuuck', 'fück', 'sh1t', 'bitch', 'b1tch', 'asshole', 'motherfucker', 'yleo', 'mogityan', 'mogitkan', 'mogitqnav', 'nabozvari', 'bozishvilo', 'traki', 'chatlaxo', 'pidarasti',
+    'хуй', 'xуй', 'нахуй', 'блять', 'бля', 'сука', 'пизда', 'пиздец', 'ебать', 'заебал', 'мудак', 'долбоёб', 'пидор', 'х у й', 'suka', 'blyat', 'pizdec', 'naxuy']) assert.ok(checkText(t).error, t);
+  for (const t of ['ტრაქტორი', 'კონტრაქტი', 'ყლაპავს', 'ყლორტი', 'სიროფი', 'სირაქლემა', 'ბოზბაში', 'ტყავის ქურთუკი', 'ტყემალი', 'ტყვე', 'მოტყუება', 'ფაქტი', 'ჯვარი', 'დააჯვარედინა', 'ჯვარი დავიწერეთ', 'ყველა', 'ყვერბი', 'მიყვარხარ', 'მომენატრე ძალიან', 'ბოდიში', 'გილოცავ დაბადების დღეს!', 'ბიჭო', 'მუტაცია', 'დედა', 'ღამე მშვიდობისა',
+    'cocktail', 'assistant', 'class', 'pass', 'Niger', 'Dickens', 'document', 'shitake', 'hello my friend', 'I like you', 'miyvarxar', 'momenatre', 'gamarjoba', 'motyueba', 'kargi', 'tkemali', 'Kle', 'watch', 'hug', 'huge', 'botkina',
+    'хлеб', 'небо', 'тебе', 'себя', 'учёба', 'потребитель', 'употреблять', 'оскорблять', 'застрахуй', 'художник', 'хуже', 'страх', 'трахея', 'Херсон', 'мудрый', 'сук дерева', 'рубля', 'корабля', 'забота', 'погребать', 'я тебя люблю', 'психую', 'команда']) assert.equal(checkText(t).error, undefined, t);
 });

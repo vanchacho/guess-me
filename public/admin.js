@@ -24,7 +24,7 @@ async function api(path, body) {
   return j;
 }
 
-const VERDICT = { pass: 'AI: ყველაფერი ემთხვევა', fail: 'AI: არ ემთხვევა', review: 'AI: დარწმუნებული არ არის' };
+const VERDICT = { pass: 'ყველაფერი ემთხვევა', fail: 'არ ემთხვევა', review: 'ვერ დადასტურდა' };
 function aiReport(ai) {
   const box = el('div', `ai ${ai.verdict}`);
   box.append(el('p', 'state', VERDICT[ai.verdict]));

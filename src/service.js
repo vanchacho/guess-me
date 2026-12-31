@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { DAILY_PER_PHONE, RETENTION_DAYS, REPORTED_RETENTION_DAYS } from './config.js';
-import { judge } from './checker.js';
+import { judge, parse } from './checker.js';
 import { imageType } from './manual.js';
 import { checkText, maskPhone, normalizePhone } from './validate.js';
 
@@ -97,13 +97,13 @@ export function createService({ db, payments, sendSms, baseUrl, readProof = null
   }
 
   /** Reads the screenshot and records what was found. Never throws. */
-  async function checkProof(id, image, type, sha256) {
+  async function checkProof(id, image, sha256) {
     let read = null; let result;
     try {
-      read = await readProof(image, type);
+      read = parse(await readProof(image), recipient);
     } catch (e) {
-      log(`AI check ${id}: ${e.message}`);
-      result = { verdict: 'review', reasons: ['AI-მ ვერ შეამოწმა, ნახე ხელით'] };
+      log(`screenshot ${id}: ${e.message}`);
+      result = { verdict: 'review', reasons: ['სურათი ვერ წაიკითხა, ნახე ხელით'] };
     }
     const row = get.get(id);
     const proof = db.prepare('SELECT sha256 FROM proofs WHERE message_id = ?').get(id);
@@ -150,7 +150,7 @@ export function createService({ db, payments, sendSms, baseUrl, readProof = null
         .run(id, type, sha256, image, now());
       move(id, row.status, 'checking');
       db.prepare('UPDATE messages SET attempts = attempts + 1, reason = NULL WHERE id = ?').run(id);
-      return readProof ? checkProof(id, image, type, sha256).catch((e) => log(`AI check ${id}: ${e.message}`)) : Promise.resolve();
+      return readProof ? checkProof(id, image, sha256).catch((e) => log(`screenshot ${id}: ${e.message}`)) : Promise.resolve();
     },
 
     proof: (id) => db.prepare('SELECT type, image FROM proofs WHERE message_id = ?').get(id),

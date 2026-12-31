@@ -4,17 +4,13 @@ services:
     name: guess-me
     runtime: node
     region: frankfurt
-    plan: 0.5c-512mb # ფასიანი: უფასო გეგმას მუდმივი დისკი არ აქვს
+    plan: free # უფასო, მაგრამ მონაცემები გადატვირთვისას იშლება (იხ. README)
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /healthz
-    disk:
-      name: data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: DB_PATH
-        value: /var/data/guessme.db
+        value: ./data/guessme.db
       - key: CLIENT_IP_HEADER
         value: cf-connecting-ip
       # სატესტო რეჟიმი: SMS არ იგზავნება. როცა ყველაფერი მზადაა, შეცვალე "0"-ით.
@@ -26,8 +22,8 @@ services:
       # მიმღების სახელი ზუსტად ისე, როგორც Keepz-ის გვერდზე წერია
       - key: KEEPZ_RECIPIENT
         value: v. a.
-      # "1": თუ AI-ს შემოწმებაში ყველაფერი ემთხვევა, SMS თვითონ იგზავნება
-      - key: AI_AUTO_SEND
+      # "1": თუ სქრინშოტის შემოწმებაში ყველაფერი ემთხვევა, SMS თვითონ იგზავნება
+      - key: AUTO_SEND
         value: "0"
       - key: SMS_SENDER
         value: GuessMe
@@ -37,7 +33,4 @@ services:
       - key: ADMIN_PASSWORD
         sync: false
       - key: SMSOFFICE_KEY
-        sync: false
-      # სქრინშოტების AI შემოწმება, platform.claude.com
-      - key: ANTHROPIC_API_KEY
         sync: false

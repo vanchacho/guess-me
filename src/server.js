@@ -1,8 +1,8 @@
-import { createChecker } from './checker.js';
 import { loadConfig } from './config.js';
 import { openDb } from './db.js';
 import { createKeepz } from './keepz.js';
 import { createManualPayments } from './manual.js';
+import { createReader } from './reader.js';
 import { createSms, demoSms } from './sms.js';
 import { createService } from './service.js';
 import { createApp } from './app.js';
@@ -17,7 +17,7 @@ try {
 }
 const service = createService({
   db: openDb(config.dbPath), payments, baseUrl: config.baseUrl,
-  readProof: config.manual && config.aiKey ? createChecker(config) : null,
+  readProof: config.manual ? createReader().read : null,
   recipient: config.recipient, autoSend: config.autoSend,
   sendSms: config.test ? demoSms : createSms(config),
 });

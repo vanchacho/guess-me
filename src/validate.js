@@ -1,4 +1,5 @@
 import { MAX_TEXT } from './config.js';
+import { isProfane } from './profanity.js';
 
 /** Returns 9955XXXXXXXX, or null if this is not a Georgian mobile number. */
 export function normalizePhone(input) {
@@ -27,5 +28,6 @@ export function checkText(input) {
   if (LINK.test(text)) return { error: 'ბმულების გაგზავნა არ შეიძლება. წაშალე ბმული და სცადე თავიდან.' };
   if (LONG_NUMBER.test(text)) return { error: 'ტელეფონის, ბარათის ან ანგარიშის ნომრის გაგზავნა არ შეიძლება.' };
   if (THREATS.some((r) => r.test(text))) return { error: 'მუქარის შემცველ შეტყობინებას ვერ გავაგზავნით.' };
+  if (isProfane(text)) return { error: 'უზრდელ შეტყობინებას ვერ გავაგზავნით. შეცვალე ტექსტი და სცადე თავიდან.' };
   return { text };
 }

@@ -8,11 +8,7 @@ const REQUIRED = ['BASE_URL', 'CONTACT_EMAIL', 'ADMIN_PASSWORD'];
 const REQUIRED_API = ['KEEPZ_INTEGRATOR_ID', 'KEEPZ_RECEIVER_ID', 'KEEPZ_PUBLIC_KEY', 'KEEPZ_PRIVATE_KEY'];
 const REQUIRED_LIVE = ['SMSOFFICE_KEY', 'SMS_SENDER'];
 
-// Without a key the owner looks at every screenshot without help.
-const ai = (env) => ({
-  aiKey: env.ANTHROPIC_API_KEY || '', recipient: env.KEEPZ_RECIPIENT || '',
-  autoSend: env.AI_AUTO_SEND === '1',
-});
+const checks = (env) => ({ recipient: env.KEEPZ_RECIPIENT || 'v. a.', autoSend: env.AUTO_SEND === '1' });
 
 export function loadConfig(input, demo) {
   // Render provides the public address itself; BASE_URL overrides it for a custom domain.
@@ -22,7 +18,7 @@ export function loadConfig(input, demo) {
     return {
       demo, test: true, manual: true, payLink: '/demo-pay', adminPassword: 'demo-admin',
       port, baseUrl: `http://localhost:${port}`, dbPath: ':memory:',
-      clientIpHeader: '', contactEmail: 'demo@example.com', ...ai(env),
+      clientIpHeader: '', contactEmail: 'demo@example.com', ...checks(env),
     };
   }
   // Test mode: nobody pays, so SMS is only printed to the log.
@@ -44,7 +40,7 @@ export function loadConfig(input, demo) {
     dbPath: env.DB_PATH || './data/guessme.db',
     clientIpHeader: (env.CLIENT_IP_HEADER || '').toLowerCase(),
     contactEmail: env.CONTACT_EMAIL,
-    ...ai(env),
+    ...checks(env),
     keepz: manual ? null : {
       test, integratorId: env.KEEPZ_INTEGRATOR_ID, receiverId: env.KEEPZ_RECEIVER_ID,
       publicKey: env.KEEPZ_PUBLIC_KEY, privateKey: env.KEEPZ_PRIVATE_KEY,
