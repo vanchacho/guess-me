@@ -123,6 +123,7 @@ export function createApp({ service, config, payments, log = console.error }) {
       m = path.match(/^\/api\/messages\/([0-9a-f]{20})\/proof$/);
       if (m && req.method === 'POST') {
         if (!allowProof(ip(req))) throw new UserError('ძალიან ბევრი მცდელობა. სცადე ერთ საათში.', 429);
+        // Reading takes a few seconds; the status page shows the outcome.
         service.addProof(m[1], await readBody(req, MAX_IMAGE));
         return json(200, { ok: true });
       }

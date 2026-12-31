@@ -24,11 +24,25 @@ async function api(path, body) {
   return j;
 }
 
+const VERDICT = { pass: 'AI: ყველაფერი ემთხვევა', fail: 'AI: არ ემთხვევა', review: 'AI: დარწმუნებული არ არის' };
+function aiReport(ai) {
+  const box = el('div', `ai ${ai.verdict}`);
+  box.append(el('p', 'state', VERDICT[ai.verdict]));
+  for (const r of ai.reasons) box.append(el('p', '', r));
+  if (ai.read) {
+    const r = ai.read;
+    const facts = [r.amount !== null && `${r.amount} ${r.currency ?? ''}`, r.recipient, r.date_time?.replace('T', ' ') ?? r.phone_clock, r.transaction_id];
+    box.append(el('p', 'facts', facts.filter(Boolean).join(' · ')));
+  }
+  return box;
+}
+
 function card(o) {
   const c = el('article', 'order');
   const info = el('div');
   info.append(el('p', 'state', STATE[o.status] ?? o.status));
   if (o.reused) info.append(el('p', 'warn', 'ყურადღება: ზუსტად ეს სქრინშოტი სხვა შეკვეთაშიც ატვირთეს.'));
+  if (o.ai) info.append(aiReport(JSON.parse(o.ai)));
   if (o.reported) info.append(el('p', 'warn', 'ადრესატმა გაასაჩივრა ეს შეტყობინება.'));
   info.append(el('p', 'text', o.text ?? 'ტექსტი წაშლილია'));
   const meta = el('p', 'meta');

@@ -25,15 +25,16 @@ async function poll() {
     const j = await res.json();
     if (res.status === 404) return show('შეტყობინება ვერ მოიძებნა', 'შეამოწმე ბმული ან დაწერე ახალი შეტყობინება.');
     if (j.manual && j.status === 'pending') {
-      show('გადახდის სქრინშოტი ჯერ არ აგიტვირთავს', 'ატვირთე და შემოწმების შემდეგ SMS გაიგზავნება.');
-      $('again').textContent = 'გადახდის გვერდი';
+      if (j.reason) show('სქრინშოტი არ მიიღეს', j.reason);
+      else show('გადახდის სქრინშოტი ჯერ არ აგიტვირთავს', 'ატვირთე და შემოწმების შემდეგ SMS გაიგზავნება.');
+      $('again').textContent = j.reason ? 'სხვა სქრინშოტის ატვირთვა' : 'გადახდის გვერდი';
       $('again').href = `pay.html?id=${encodeURIComponent(id)}`;
       return;
     }
     if (j.status === 'checking') {
       $('title').textContent = 'ვამოწმებთ გადახდას';
       $('info').textContent = 'სქრინშოტი მივიღეთ. დადასტურების შემდეგ SMS მაშინვე გაიგზავნება. გვერდის დახურვა შეგიძლია, სტატუსს მოგვიანებითაც ნახავ ამავე ბმულზე.';
-      setTimeout(poll, 15000);
+      setTimeout(poll, ++tries < 15 ? 3000 : 15000);
       return;
     }
     if (TEXT[j.status]) {

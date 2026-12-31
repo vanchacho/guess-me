@@ -8,11 +8,12 @@ import { createSms } from '../src/sms.js';
 import { createManualPayments } from '../src/manual.js';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
+import { createChecker, judge } from '../src/checker.js';
 import { checkText, normalizePhone } from '../src/validate.js';
 
 const PNG = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(200)]);
 
-function setup({ sms = 'sent', refundFails = false, manual = false } = {}) {
+function setup({ sms = 'sent', refundFails = false, manual = false, ...rest } = {}) {
   const s = { state: 'pending', sent: [], refunds: [], t: Date.now() };
   const db = openDb(':memory:');
   const payments = {
@@ -21,7 +22,7 @@ function setup({ sms = 'sent', refundFails = false, manual = false } = {}) {
     refund: async (id) => { if (refundFails) throw new Error('x'); s.refunds.push(id); },
   };
   const service = createService({
-    db, payments: manual ? createManualPayments() : payments, baseUrl: 'https://g.ge', now: () => s.t, log() {},
+    db, payments: manual ? createManualPayments() : payments, baseUrl: 'https://g.ge', now: () => s.t, log() {}, ...rest,
     sendSms: async (m) => { s.sent.push(m); return { result: sms }; },
   });
   const make = () => service.create({ phone: '555123456', text: 'გამარჯობა', agree: true });
@@ -305,4 +306,82 @@ test('HTTP: admin needs the password; screenshots stay private', async (t) => {
   assert.equal((await fetch(`${base}/admin/orders`, { headers: { cookie } })).status, 401);
   for (let i = 0; i < 8; i++) await post('/admin/login', { password: 'wrong' });
   assert.equal((await post('/admin/login', { password: 'long-enough-pw' })).status, 429);
+});
+
+const TX = '1a2b3c4d-1111-4222-8333-abcdef012345';
+const T = Date.parse('2026-12-31T15:12:00+04:00');
+const GOOD = { screen: 'completed', evidence: 'x', amount: 2, currency: 'GEL', recipient: 'v. a..', transaction_id: TX, date_time: '2026-12-31T15:11', phone_clock: '3:11', tampering: null };
+const ORDER = { now: T, createdAt: T - 5 * 60_000, recipient: 'v. a.', usedTx: [] };
+
+test('judge: passes only when everything agrees', () => {
+  const v = (read, order) => judge({ ...GOOD, ...read }, { ...ORDER, ...order }).verdict;
+  assert.equal(v(), 'pass');
+  assert.equal(v({ date_time: null }), 'pass'); // 12-hour clock
+  assert.equal(v({ date_time: null, phone_clock: '15:09' }), 'pass');
+  for (const bad of [{ screen: 'before_confirmation' }, { screen: 'other' }, { screen: 'failed' }, { amount: 1 }, { amount: 2.01 }, { amount: 200 }, { currency: 'USD' },
+    { recipient: 'someone else' }, { transaction_id: null }, { transaction_id: '1a2b3c4d' }, { date_time: '2026-12-30T15:11' }, { date_time: '2026-12-31T15:40' }]) assert.equal(v(bad), 'fail', JSON.stringify(bad));
+  for (const odd of [{ amount: null }, { recipient: null }, { date_time: null, phone_clock: null }, { date_time: null, phone_clock: '14:20' }, { date_time: null, phone_clock: '2:20' }, { tampering: 'patched text' }]) assert.equal(v(odd), 'review', JSON.stringify(odd));
+  assert.equal(v({}, { recipient: '' }), 'review');
+  assert.equal(v({}, { usedTx: [TX] }), 'fail');
+  assert.equal(v({ transaction_id: TX.replace('1a2b', '1a2d') }, { usedTx: [TX] }), 'fail'); // misread character
+  assert.equal(v({}, { usedTx: ['9f8e7d6c-5555-4666-8777-fedcba987654'] }), 'pass');
+  const midnight = Date.parse('2027-01-01T00:02:00+04:00');
+  assert.equal(v({ date_time: null, phone_clock: '23:59' }, { now: midnight, createdAt: midnight - 5 * 60_000 }), 'pass');
+});
+
+const at = (s, over = {}) => ({ ...GOOD, date_time: new Date(s.t + 4 * 3600_000).toISOString().slice(0, 16), ...over });
+test('AI check: waits for the owner by default, sends by itself only when told to', async () => {
+  for (const autoSend of [false, true]) {
+    let read;
+    const { s, service, make, st } = setup({ manual: true, recipient: 'v. a.', autoSend, readProof: async () => read });
+    read = at(s);
+    const { id } = await make();
+    await service.addProof(id, PNG);
+    assert.equal(st(id).status, autoSend ? 'sent' : 'checking');
+    assert.equal(s.sent.length, autoSend ? 1 : 0);
+    // The same payment for a second order is refused, even with a different picture.
+    const b = (await make()).id;
+    await service.addProof(b, Buffer.concat([PNG, Buffer.from('x')]));
+    assert.equal(st(b).status, 'pending');
+    assert.match((await service.status(b)).reason, /უკვე გამოყენებულია/);
+    assert.equal(s.sent.length, autoSend ? 1 : 0);
+  }
+});
+
+test('AI check: bad pictures can be retried, then the owner decides; errors never send', async () => {
+  let read;
+  const { s, service, make, st } = setup({ manual: true, recipient: 'v. a.', autoSend: true, readProof: async () => { if (!read) throw new Error('down'); return read; } });
+  read = at(s, { screen: 'before_confirmation' });
+  const { id } = await make();
+  for (const want of ['pending', 'pending', 'checking']) { await service.addProof(id, PNG); assert.equal(st(id).status, want); }
+  read = null;
+  const b = (await make()).id;
+  await service.addProof(b, PNG);
+  assert.equal(st(b).status, 'checking');
+  assert.equal(JSON.parse(service.adminList().todo.find((o) => o.id === b).ai).verdict, 'review');
+  assert.equal(s.sent.length, 0);
+});
+
+test('AI check: an owner decision made meanwhile wins', async () => {
+  let finish;
+  const { s, service, make, st } = setup({ manual: true, recipient: 'v. a.', autoSend: true, readProof: () => new Promise((r) => { finish = r; }) });
+  const { id } = await make();
+  const done = service.addProof(id, PNG);
+  await service.adminAct(id, 'unpaid');
+  finish(at(s));
+  await done;
+  assert.equal(st(id).status, 'unpaid');
+  assert.equal(s.sent.length, 0);
+});
+
+test('AI reader: rejects unusable replies and stops at the daily limit', async () => {
+  let reply = { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(GOOD) }] }; let calls = 0;
+  const read = createChecker({ aiKey: 'k' }, { beta: { messages: { create: async (p) => { calls++; assert.equal(p.messages[0].content[0].source.media_type, 'image/png'); return reply; } } } });
+  assert.equal((await read(PNG, 'image/png')).transaction_id, TX);
+  reply = { ...reply, stop_reason: 'refusal' };
+  await assert.rejects(read(PNG, 'image/png'), /refusal/);
+  reply = { stop_reason: 'end_turn', content: [{ type: 'text', text: '{"screen":"completed"}' }] };
+  await assert.rejects(read(PNG, 'image/png'), /incomplete/);
+  for (let i = 0; i < 400; i++) await read(PNG, 'image/png').catch(() => {});
+  assert.equal(calls, 300);
 });

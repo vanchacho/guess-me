@@ -19,6 +19,8 @@ export function openDb(path) {
       payment_id TEXT UNIQUE,
       note TEXT,
       reported INTEGER NOT NULL DEFAULT 0,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      reason TEXT,
       created_at INTEGER NOT NULL,
       checked_at INTEGER NOT NULL DEFAULT 0,
       settled_at INTEGER
@@ -27,9 +29,11 @@ export function openDb(path) {
     CREATE INDEX IF NOT EXISTS messages_status ON messages (status, created_at);
     CREATE TABLE IF NOT EXISTS proofs (
       message_id TEXT PRIMARY KEY REFERENCES messages (id),
-      type TEXT NOT NULL, sha256 TEXT NOT NULL, image BLOB NOT NULL, created_at INTEGER NOT NULL
+      type TEXT NOT NULL, sha256 TEXT NOT NULL, image BLOB NOT NULL, created_at INTEGER NOT NULL,
+      ai TEXT
     );
     CREATE INDEX IF NOT EXISTS proofs_sha ON proofs (sha256);
+    CREATE TABLE IF NOT EXISTS used_tx (tx TEXT PRIMARY KEY, message_id TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS blocked (phone TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
   `);
   return db;

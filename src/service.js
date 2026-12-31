@@ -1,16 +1,18 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { DAILY_PER_PHONE, RETENTION_DAYS, REPORTED_RETENTION_DAYS } from './config.js';
+import { judge } from './checker.js';
 import { imageType } from './manual.js';
 import { checkText, maskPhone, normalizePhone } from './validate.js';
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
+const MAX_ATTEMPTS = 3;
 
 export class UserError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
 }
 
-export function createService({ db, payments, sendSms, baseUrl, now = Date.now, log = console.error }) {
+export function createService({ db, payments, sendSms, baseUrl, readProof = null, recipient = '', autoSend = false, now = Date.now, log = console.error }) {
   const get = db.prepare('SELECT * FROM messages WHERE id = ?');
   const byToken = db.prepare('SELECT * FROM messages WHERE block_token = ?');
   const byPayment = db.prepare('SELECT * FROM messages WHERE payment_id = ?');
@@ -94,6 +96,34 @@ export function createService({ db, payments, sendSms, baseUrl, now = Date.now, 
     }
   }
 
+  /** Reads the screenshot and records what was found. Never throws. */
+  async function checkProof(id, image, type, sha256) {
+    let read = null; let result;
+    try {
+      read = await readProof(image, type);
+    } catch (e) {
+      log(`AI check ${id}: ${e.message}`);
+      result = { verdict: 'review', reasons: ['AI-მ ვერ შეამოწმა, ნახე ხელით'] };
+    }
+    const row = get.get(id);
+    const proof = db.prepare('SELECT sha256 FROM proofs WHERE message_id = ?').get(id);
+    // The owner may have decided meanwhile.
+    if (row?.status !== 'checking' || proof?.sha256 !== sha256) return;
+    if (read) {
+      const usedTx = db.prepare('SELECT tx FROM used_tx WHERE message_id <> ?').all(id).map((r) => r.tx);
+      result = judge(read, { now: now(), createdAt: row.created_at, recipient, usedTx });
+    }
+    db.prepare('UPDATE proofs SET ai = ? WHERE message_id = ?').run(JSON.stringify({ ...result, read }), id);
+    if (result.verdict === 'pass') {
+      // No await between looking the ID up and storing it, so two orders cannot share it.
+      db.prepare('INSERT OR IGNORE INTO used_tx (tx, message_id) VALUES (?, ?)').run(result.tx, id);
+      if (autoSend && move(id, 'checking', 'sending')) await deliver(get.get(id));
+    } else if (result.verdict === 'fail' && row.attempts < MAX_ATTEMPTS) {
+      // Another picture may settle it. After the last attempt the owner decides.
+      db.prepare("UPDATE messages SET status = 'pending', reason = ? WHERE id = ? AND status = 'checking'").run(result.reasons[0], id);
+    }
+  }
+
   return {
     create,
     reconcileByPaymentId: (paymentId) => reconcile(byPayment.get(paymentId)),
@@ -105,25 +135,28 @@ export function createService({ db, payments, sendSms, baseUrl, now = Date.now, 
         await reconcile(row).catch((e) => log(`check ${id}: ${e.message}`));
       }
       const r = get.get(id);
-      return { status: r.status === 'pending' && r.note === 'failed' ? 'declined' : r.status, phone: r.phone && maskPhone(r.phone), manual: !!payments.manual };
+      return { status: r.status === 'pending' && r.note === 'failed' ? 'declined' : r.status, phone: r.phone && maskPhone(r.phone), manual: !!payments.manual, reason: r.status === 'pending' ? r.reason : null };
     },
 
-    /** The customer's payment screenshot. It only queues the order; it proves nothing by itself. */
+    /** The customer's payment screenshot. It only queues the order; resolves once it has been read. */
     addProof(id, image) {
       const row = get.get(id);
       if (!payments.manual || !row?.phone) throw new UserError('შეტყობინება ვერ მოიძებნა.', 404);
       if (!['pending', 'expired'].includes(row.status)) throw new UserError('სქრინშოტი უკვე მიღებულია.', 409);
       const type = imageType(image);
       if (!type) throw new UserError('ატვირთე სურათი: JPG, PNG ან WebP.');
+      const sha256 = createHash('sha256').update(image).digest('hex');
       db.prepare('INSERT OR REPLACE INTO proofs (message_id, type, sha256, image, created_at) VALUES (?,?,?,?,?)')
-        .run(id, type, createHash('sha256').update(image).digest('hex'), image, now());
+        .run(id, type, sha256, image, now());
       move(id, row.status, 'checking');
+      db.prepare('UPDATE messages SET attempts = attempts + 1, reason = NULL WHERE id = ?').run(id);
+      return readProof ? checkProof(id, image, type, sha256).catch((e) => log(`AI check ${id}: ${e.message}`)) : Promise.resolve();
     },
 
     proof: (id) => db.prepare('SELECT type, image FROM proofs WHERE message_id = ?').get(id),
 
     adminList() {
-      const cols = `m.id, m.phone, m.text, m.status, m.note, m.reported, m.created_at, p.message_id IS NOT NULL AS has_proof,
+      const cols = `m.id, m.phone, m.text, m.status, m.note, m.reported, m.created_at, p.message_id IS NOT NULL AS has_proof, p.ai,
         (SELECT count(*) FROM proofs o WHERE o.sha256 = p.sha256 AND o.message_id <> p.message_id) AS reused`;
       const from = 'FROM messages m LEFT JOIN proofs p ON p.message_id = m.id';
       return {
@@ -145,7 +178,11 @@ export function createService({ db, payments, sendSms, baseUrl, now = Date.now, 
       const a = Object.hasOwn(ACTIONS, action) && ACTIONS[action];
       if (!row || !a) throw new UserError('შეკვეთა ვერ მოიძებნა.', 404);
       if (!a.from.includes(row.status) || !move(id, row.status, a.to, row.note)) throw new UserError('შეკვეთა უკვე დამუშავებულია.', 409);
-      if (action === 'approve') await deliver(row);
+      if (action === 'approve') {
+        const ai = JSON.parse(db.prepare('SELECT ai FROM proofs WHERE message_id = ?').get(id)?.ai ?? 'null');
+        if (ai?.tx) db.prepare('INSERT OR IGNORE INTO used_tx (tx, message_id) VALUES (?, ?)').run(ai.tx, id);
+        await deliver(row);
+      }
       return { status: get.get(id).status };
     },
 

@@ -23,6 +23,12 @@ services:
       # საჯარო გადახდის ბმული (2 ₾), მომხმარებლები მაინც ხედავენ
       - key: KEEPZ_PAY_LINK
         value: https://tiny.keepz.me/253drmc7
+      # მიმღების სახელი ზუსტად ისე, როგორც Keepz-ის გვერდზე წერია
+      - key: KEEPZ_RECIPIENT
+        value: v. a.
+      # "1": თუ AI-ს შემოწმებაში ყველაფერი ემთხვევა, SMS თვითონ იგზავნება
+      - key: AI_AUTO_SEND
+        value: "0"
       - key: SMS_SENDER
         value: GuessMe
       # ამ მნიშვნელობებს Render თვითონ გკითხავს. აქ არასოდეს ჩაწერო.
@@ -31,4 +37,7 @@ services:
       - key: ADMIN_PASSWORD
         sync: false
       - key: SMSOFFICE_KEY
+        sync: false
+      # სქრინშოტების AI შემოწმება, platform.claude.com
+      - key: ANTHROPIC_API_KEY
         sync: false
