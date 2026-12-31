@@ -4,7 +4,7 @@ import { qrSvg } from '../src/qr.js';
 
 const root = new URL('../', import.meta.url);
 const at = (p) => new URL(p, root);
-const banner = '<p class="demo">SMS-ის გაგზავნა ჯერ არ ჩართულა, ნუ გადაიხდი</p>';
+const banner = '<p class="demo">SMS ჯერ არ იგზავნება, ნუ გადაიხდი</p>';
 
 rmSync(at('docs/'), { recursive: true, force: true });
 mkdirSync(at('docs/'));
@@ -19,7 +19,7 @@ writeFileSync(at('docs/validate.js'), readFileSync(at('src/validate.js'), 'utf8'
 
 for (const f of ['index', 'pay', 'status', 'rules']) {
   const html = readFileSync(at(`public/${f}.html`), 'utf8')
-    .replaceAll('{{DEMO}}', banner).replaceAll('{{PAY_LINK}}', PAY_LINK)
+    .replaceAll('{{DEMO}}', f === 'pay' ? banner : '').replaceAll('{{PAY_LINK}}', PAY_LINK)
     .replaceAll('<a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a></footer>', '</footer>')
     .replaceAll(', მოგვწერე: <a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a>', ', მოგვწერე')
     .replaceAll('href="/rules"', 'href="rules.html"').replaceAll('href="/"', 'href="./"')

@@ -3,7 +3,7 @@ const MAX = 160;
 
 function update() {
   const n = [...$('text').value.trim()].length;
-  $('count').textContent = `${n} / ${MAX}`;
+  $('count').textContent = n ? `${n} / ${MAX}` : '';
   $('count').style.color = n > MAX ? 'var(--bad)' : '';
   // The mask reads along as you type.
   $('pupils').setAttribute('transform', n ? `translate(${((n % 24) / 23) * 22 - 11} 5)` : '');
