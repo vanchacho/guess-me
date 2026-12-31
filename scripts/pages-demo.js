@@ -1,5 +1,5 @@
 // GitHub Pages has no server. This stands in for the API inside the visitor's
-// own browser, so the pages can be tried. Nothing is paid, uploaded or sent.
+// own browser, so the pages can be tried. Nothing is uploaded or sent.
 import { checkText, maskPhone, normalizePhone } from './validate.js';
 
 const KEY = 'demo-order';

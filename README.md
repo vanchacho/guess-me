@@ -1,6 +1,6 @@
 # Guess Me
 
-დემო: https://vanchacho.github.io/guess-me/ (ფული არ იხდება, SMS არ იგზავნება)
+დემო: https://vanchacho.github.io/guess-me/ (გადახდის ბმული ნამდვილია, SMS კი ჯერ არ იგზავნება)
 
 ანონიმური SMS ქართულ მობილურ ნომრებზე. ერთი შეტყობინება 2 ₾.
 

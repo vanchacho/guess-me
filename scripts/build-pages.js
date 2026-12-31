@@ -4,21 +4,22 @@ import { qrSvg } from '../src/qr.js';
 
 const root = new URL('../', import.meta.url);
 const at = (p) => new URL(p, root);
-const banner = '<p class="demo">დემო: SMS არ იგზავნება</p>';
+const banner = '<p class="demo">SMS-ის გაგზავნა ჯერ არ ჩართულა, ნუ გადაიხდი</p>';
 
 rmSync(at('docs/'), { recursive: true, force: true });
 mkdirSync(at('docs/'));
 writeFileSync(at('docs/.nojekyll'), '');
 for (const f of ['icon.svg', 'style.css']) copyFileSync(at(`public/${f}`), at(`docs/${f}`));
-// Not the real payment code: nobody should pay a page that cannot send the SMS.
-writeFileSync(at('docs/qr.svg'), qrSvg('https://vanchacho.github.io/guess-me/demo-pay.html'));
+// The real payment page. Keep the banner until orders reach a server that sends them.
+const PAY_LINK = 'https://tiny.keepz.me/253drmc7';
+writeFileSync(at('docs/qr.svg'), qrSvg(PAY_LINK));
 copyFileSync(at('scripts/pages-demo.js'), at('docs/demo.js'));
 writeFileSync(at('docs/validate.js'), readFileSync(at('src/validate.js'), 'utf8')
   .replace("import { MAX_TEXT } from './config.js';", 'const MAX_TEXT = 160;'));
 
-for (const f of ['index', 'pay', 'status', 'rules', 'demo-pay']) {
+for (const f of ['index', 'pay', 'status', 'rules']) {
   const html = readFileSync(at(`public/${f}.html`), 'utf8')
-    .replaceAll('{{DEMO}}', banner).replaceAll('{{PAY_LINK}}', 'demo-pay.html')
+    .replaceAll('{{DEMO}}', banner).replaceAll('{{PAY_LINK}}', PAY_LINK)
     .replaceAll('<a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a></footer>', '</footer>')
     .replaceAll(', მოგვწერე: <a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a>', ', მოგვწერე')
     .replaceAll('href="/rules"', 'href="rules.html"').replaceAll('href="/"', 'href="./"')
@@ -31,7 +32,7 @@ for (const f of ['index', 'pay', 'status']) {
   let js = readFileSync(at(`public/${f}.js`), 'utf8')
     .replaceAll("'/api/", "'api/").replaceAll('`/api/', '`api/')
     .replaceAll('`/status?', '`status.html?').replaceAll('`/pay?', '`pay.html?');
-  if (f === 'status') js = js.replace(/sent: \[.*\],/, "sent: ['დემო დასრულდა', () => 'SMS არ გაგზავნილა.'],");
+  if (f === 'status') js = js.replace(/sent: \[.*\],/, "sent: ['გაგზავნა ჯერ არ ჩართულა', () => 'SMS არ გაგზავნილა.'],");
   if (/['`]\/[a-z]/.test(js)) throw new Error(`${f}.js: unconverted path`);
   writeFileSync(at(`docs/${f}.js`), js);
 }
