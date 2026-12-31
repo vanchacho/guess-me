@@ -4,13 +4,12 @@ import { qrSvg } from '../src/qr.js';
 
 const root = new URL('../', import.meta.url);
 const at = (p) => new URL(p, root);
-const banner = '<p class="demo">SMS ჯერ არ იგზავნება, ნუ გადაიხდი</p>';
 
 rmSync(at('docs/'), { recursive: true, force: true });
 mkdirSync(at('docs/'));
 writeFileSync(at('docs/.nojekyll'), '');
 for (const f of ['icon.svg', 'style.css']) copyFileSync(at(`public/${f}`), at(`docs/${f}`));
-// The real payment page. Keep the banner until orders reach a server that sends them.
+// The real payment page. Orders do not reach a server yet, so do not share this site.
 const PAY_LINK = 'https://tiny.keepz.me/253drmc7';
 writeFileSync(at('docs/qr.svg'), qrSvg(PAY_LINK));
 copyFileSync(at('scripts/pages-demo.js'), at('docs/demo.js'));
@@ -19,7 +18,7 @@ writeFileSync(at('docs/validate.js'), readFileSync(at('src/validate.js'), 'utf8'
 
 for (const f of ['index', 'pay', 'status', 'rules']) {
   const html = readFileSync(at(`public/${f}.html`), 'utf8')
-    .replaceAll('{{DEMO}}', f === 'pay' ? banner : '').replaceAll('{{PAY_LINK}}', PAY_LINK)
+    .replaceAll('{{DEMO}}\n', '').replaceAll('{{PAY_LINK}}', PAY_LINK)
     .replaceAll('<a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a></footer>', '</footer>')
     .replaceAll(', მოგვწერე: <a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a>', ', მოგვწერე')
     .replaceAll('href="/rules"', 'href="rules.html"').replaceAll('href="/"', 'href="./"')
