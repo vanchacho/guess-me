@@ -1,7 +1,7 @@
 # Render Blueprint: dashboard.render.com → New → Blueprint → guess-me
 services:
   - type: web
-    name: guess-me
+    name: guessme-ge
     runtime: node
     region: frankfurt
     plan: free # უფასო, მაგრამ მონაცემები გადატვირთვისას იშლება (იხ. README)
