@@ -246,7 +246,7 @@ test('manual: unpaid, refund, reused screenshot, bad actions', async () => {
 
 test('config refuses to start without credentials', () => {
   assert.throws(() => loadConfig({}, false), /ADMIN_PASSWORD/);
-  const full = { CONTACT_EMAIL: 'a@b.c', ADMIN_PASSWORD: 'long-enough-pw', KEEPZ_INTEGRATOR_ID: 'i', KEEPZ_RECEIVER_ID: 'r', KEEPZ_PUBLIC_KEY: 'p', KEEPZ_PRIVATE_KEY: 's', SENDER_GE_KEY: 'k', RENDER_EXTERNAL_URL: 'https://x.onrender.com' };
+  const full = { ADMIN_PASSWORD: 'long-enough-pw', KEEPZ_INTEGRATOR_ID: 'i', KEEPZ_RECEIVER_ID: 'r', KEEPZ_PUBLIC_KEY: 'p', KEEPZ_PRIVATE_KEY: 's', SENDER_GE_KEY: 'k', RENDER_EXTERNAL_URL: 'https://x.onrender.com' };
   assert.equal(loadConfig(full, false).baseUrl, 'https://x.onrender.com');
   assert.equal(loadConfig({ ...full, BASE_URL: 'https://g.ge' }, false).baseUrl, 'https://g.ge');
   assert.throws(() => loadConfig({ ...full, SENDER_GE_KEY: '' }, false), /SENDER_GE_KEY/);
@@ -261,7 +261,7 @@ test('config refuses to start without credentials', () => {
 
 test('HTTP: bad input, traversal, demo routes off in production', async (t) => {
   const { service } = setup();
-  const app = createApp({ service, config: { demo: false, test: false, baseUrl: 'https://g.ge', payLink: 'https://app.keepz.me/pay?a=1&b=2', adminPassword: 'long-enough-pw', contactEmail: 'a@b.c', clientIpHeader: 'cf-connecting-ip' }, payments: { callbackPaymentId: (b) => { if (b.encryptedData) throw new Error('bad'); return b.integratorOrderId; } }, log() {} });
+  const app = createApp({ service, config: { demo: false, test: false, baseUrl: 'https://g.ge', payLink: 'https://app.keepz.me/pay?a=1&b=2', adminPassword: 'long-enough-pw', clientIpHeader: 'cf-connecting-ip' }, payments: { callbackPaymentId: (b) => { if (b.encryptedData) throw new Error('bad'); return b.integratorOrderId; } }, log() {} });
   await new Promise((r) => app.listen(0, '127.0.0.1', r));
   t.after(() => app.close());
   const base = `http://127.0.0.1:${app.address().port}`;
@@ -291,7 +291,7 @@ test('HTTP: bad input, traversal, demo routes off in production', async (t) => {
 
 test('HTTP: admin needs the password; screenshots stay private', async (t) => {
   const { service, make } = setup({ manual: true });
-  const app = createApp({ service, config: { baseUrl: 'https://g.ge', payLink: 'https://app.keepz.me/x', adminPassword: 'long-enough-pw', contactEmail: 'a@b.c', clientIpHeader: '' }, payments: createManualPayments(), log() {} });
+  const app = createApp({ service, config: { baseUrl: 'https://g.ge', payLink: 'https://app.keepz.me/x', adminPassword: 'long-enough-pw', clientIpHeader: '' }, payments: createManualPayments(), log() {} });
   await new Promise((r) => app.listen(0, '127.0.0.1', r));
   t.after(() => app.close());
   const base = `http://127.0.0.1:${app.address().port}/api`;

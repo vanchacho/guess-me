@@ -23,8 +23,6 @@ writeFileSync(at('docs/validate.js'), readFileSync(at('src/validate.js'), 'utf8'
 for (const f of ['index', 'pay', 'status', 'rules']) {
   const html = readFileSync(at(`public/${f}.html`), 'utf8')
     .replaceAll('{{DEMO}}\n', '').replaceAll('{{PAY_LINK}}', PAY_LINK)
-    .replaceAll('<a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a></footer>', '</footer>')
-    .replaceAll(', მოგვწერე: <a href="mailto:{{CONTACT_EMAIL}}">{{CONTACT_EMAIL}}</a>', ', მოგვწერე')
     .replaceAll('href="/rules"', 'href="rules.html"').replaceAll('href="/"', 'href="./"')
     .replace(/(href|src)="\/([\w-]+\.\w+)"/g, '$1="$2"')
     .replace(/(<script src="(?:index|pay|status)\.js" defer>)/, '<script src="demo.js" type="module"></script>\n$1');

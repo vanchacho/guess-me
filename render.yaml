@@ -26,8 +26,6 @@ services:
       - key: AUTO_SEND
         value: "0"
       # ამ მნიშვნელობებს Render თვითონ გკითხავს. აქ არასოდეს ჩაწერო.
-      - key: CONTACT_EMAIL
-        sync: false
       - key: ADMIN_PASSWORD
         sync: false
       - key: SENDER_GE_KEY

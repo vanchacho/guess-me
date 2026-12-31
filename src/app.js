@@ -52,7 +52,7 @@ export function createApp({ service, config, payments, log = console.error }) {
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   const auth = createAdminAuth(config);
   const pages = Object.fromEntries([...Object.values(ROUTES), 'block.html', 'demo-pay.html']
-    .map((n) => [n, file(n).replaceAll('{{CONTACT_EMAIL}}', esc(config.contactEmail)).replaceAll('{{PAY_LINK}}', esc(config.payLink))
+    .map((n) => [n, file(n).replaceAll('{{PAY_LINK}}', esc(config.payLink))
       .replaceAll('{{DEMO}}', config.test ? '<p class="demo">დემო: SMS არ იგზავნება</p>' : '')]));
   // A relative link (the test page) needs the site's own address to be scannable.
   const qr = config.payLink ? qrSvg(new URL(config.payLink, config.baseUrl).href) : null;

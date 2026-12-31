@@ -4,7 +4,7 @@ export const DAILY_PER_PHONE = 3;
 export const RETENTION_DAYS = 30;
 export const REPORTED_RETENTION_DAYS = 180;
 
-const REQUIRED = ['BASE_URL', 'CONTACT_EMAIL', 'ADMIN_PASSWORD'];
+const REQUIRED = ['BASE_URL', 'ADMIN_PASSWORD'];
 const REQUIRED_API = ['KEEPZ_INTEGRATOR_ID', 'KEEPZ_RECEIVER_ID', 'KEEPZ_PUBLIC_KEY', 'KEEPZ_PRIVATE_KEY'];
 const REQUIRED_LIVE = ['SENDER_GE_KEY'];
 
@@ -18,7 +18,7 @@ export function loadConfig(input, demo) {
     return {
       demo, test: true, manual: true, payLink: '/demo-pay', adminPassword: 'demo-admin',
       port, baseUrl: `http://localhost:${port}`, dbPath: ':memory:',
-      clientIpHeader: '', contactEmail: 'demo@example.com', ...checks(env),
+      clientIpHeader: '', ...checks(env),
     };
   }
   // Test mode: nobody pays, so SMS is only printed to the log.
@@ -38,7 +38,6 @@ export function loadConfig(input, demo) {
     demo: false, test, manual, payLink, adminPassword: env.ADMIN_PASSWORD, port, baseUrl,
     dbPath: env.DB_PATH || './data/guessme.db',
     clientIpHeader: (env.CLIENT_IP_HEADER || '').toLowerCase(),
-    contactEmail: env.CONTACT_EMAIL,
     ...checks(env),
     keepz: manual ? null : {
       test, integratorId: env.KEEPZ_INTEGRATOR_ID, receiverId: env.KEEPZ_RECEIVER_ID,
