@@ -13,7 +13,7 @@
     "test": "node --test",
     "cf:build": "node scripts/build-worker.js",
     "cf:dev": "npx -y -p node@24 -p wrangler@4.177.0 wrangler dev",
-    "cf:deploy": "npx -y -p node@24 -p wrangler@4.177.0 wrangler deploy",
+    "cf:deploy": "npx -y -p node@24 -p wrangler@4.177.0 wrangler deploy --profile guessme",
     "pages": "node scripts/build-pages.js"
   },
   "dependencies": {
