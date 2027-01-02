@@ -37,12 +37,13 @@ function aiReport(ai) {
   return box;
 }
 
-function card(o) {
+function card(o, ownerReads) {
   const c = el('article', 'order');
   const info = el('div');
   info.append(el('p', 'state', STATE[o.status] ?? o.status));
   if (o.reused) info.append(el('p', 'warn', 'ყურადღება: ზუსტად ეს სქრინშოტი სხვა შეკვეთაშიც ატვირთეს.'));
   if (o.ai) info.append(aiReport(JSON.parse(o.ai)));
+  else if (ownerReads && o.status === 'checking' && o.has_proof) info.append(el('p', 'facts', 'სქრინშოტს ვკითხულობ...'));
   if (o.reported) info.append(el('p', 'warn', 'ადრესატმა გაასაჩივრა ეს შეტყობინება.'));
   info.append(el('p', 'text', o.text ?? 'ტექსტი წაშლილია'));
   const meta = el('p', 'meta');
@@ -70,18 +71,55 @@ function card(o) {
   return c;
 }
 
+// On Cloudflare the server is too small to read pictures, so this page does it.
+// Same engine and languages as src/reader.js.
+let engines = null; let reading = false;
+async function startEngines() {
+  await new Promise((ok, no) => {
+    const s = el('script'); s.src = '/ocr/tesseract.min.js'; s.onload = ok; s.onerror = () => no(new Error('ocr')); document.head.append(s);
+  });
+  const o = { workerPath: '/ocr/worker.min.js', workerBlobURL: false, corePath: '/ocr', langPath: '/ocr', errorHandler() {} };
+  return [await Tesseract.createWorker(['eng', 'kat'], 1, o), await Tesseract.createWorker('eng', 1, o)];
+}
+async function readProofs(orders) {
+  if (reading) return;
+  reading = true;
+  let done = 0;
+  try {
+    for (const o of orders) {
+      const res = await fetch(`/api/admin/proof/${o.id}`);
+      if (!res.ok) continue;
+      const image = await res.blob();
+      engines ??= startEngines();
+      let ready;
+      try { ready = await engines; } catch { engines = null; break; } // not loaded: try again on the next refresh
+      let texts = null;
+      try {
+        const size = await createImageBitmap(image);
+        if (size.width * size.height <= 20_000_000) { texts = []; for (const w of ready) texts.push((await w.recognize(image)).data.text); }
+        size.close();
+      } catch { texts = null; engines = null; }
+      await api(`read/${o.id}`, { texts });
+      done++;
+    }
+  } catch { /* the next refresh tries again */ } finally { reading = false; }
+  if (done) load(true);
+}
+
 let last = '';
 async function load(force) {
   try {
     const j = await api('orders');
     $('login').hidden = true; $('panel').hidden = false;
     const n = j.todo.length;
+    const unread = j.ownerReads ? j.todo.filter((o) => o.status === 'checking' && o.has_proof && !o.ai) : [];
+    if (unread.length) readProofs(unread);
     document.title = `${n ? `(${n}) ` : ''}შეკვეთები: Guess Me`;
     const now = JSON.stringify(j);
     if (now === last && !force) return;
     last = now;
-    $('todo').replaceChildren(...(n ? j.todo.map(card) : [el('p', 'empty', 'შესამოწმებელი არაფერია. ახალი შეკვეთა აქ თვითონ გამოჩნდება.')]));
-    $('done').replaceChildren(...(j.done.length ? j.done.map(card) : [el('p', 'empty', 'ჯერ არაფერი გაგზავნილა.')]));
+    $('todo').replaceChildren(...(n ? j.todo.map((o) => card(o, j.ownerReads)) : [el('p', 'empty', 'შესამოწმებელი არაფერია. ახალი შეკვეთა აქ თვითონ გამოჩნდება.')]));
+    $('done').replaceChildren(...(j.done.length ? j.done.map((o) => card(o)) : [el('p', 'empty', 'ჯერ არაფერი გაგზავნილა.')]));
   } catch (e) {
     if (e.status === 401) { $('panel').hidden = true; $('login').hidden = false; last = ''; }
   }

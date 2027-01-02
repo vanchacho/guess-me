@@ -12,7 +12,7 @@ export class UserError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
 }
 
-export function createService({ db, payments, sendSms, baseUrl, readProof = null, recipient = '', autoSend = false, now = Date.now, log = console.error }) {
+export function createService({ db, payments, sendSms, baseUrl, readProof = null, ownerReads = false, recipient = '', autoSend = false, now = Date.now, log = console.error }) {
   const get = db.prepare('SELECT * FROM messages WHERE id = ?');
   const byToken = db.prepare('SELECT * FROM messages WHERE block_token = ?');
   const byPayment = db.prepare('SELECT * FROM messages WHERE payment_id = ?');
@@ -98,6 +98,18 @@ export function createService({ db, payments, sendSms, baseUrl, readProof = null
     }
   }
 
+  /** Judges what was read and keeps the outcome for the owner. */
+  function record(row, read, at, result) {
+    if (read) {
+      const usedTx = db.prepare('SELECT tx FROM used_tx WHERE message_id <> ?').all(row.id).map((r) => r.tx);
+      result = judge(read, { now: at, createdAt: row.created_at, recipient, usedTx });
+    }
+    db.prepare('UPDATE proofs SET ai = ? WHERE message_id = ?').run(JSON.stringify({ ...result, read }), row.id);
+    // No await between looking the ID up and storing it, so two orders cannot share it.
+    if (result.verdict === 'pass') db.prepare('INSERT OR IGNORE INTO used_tx (tx, message_id) VALUES (?, ?)').run(result.tx, row.id);
+    return result;
+  }
+
   /** Reads the screenshot and records what was found. Never throws. */
   async function checkProof(id, image, sha256) {
     let read = null; let result;
@@ -111,14 +123,8 @@ export function createService({ db, payments, sendSms, baseUrl, readProof = null
     const proof = db.prepare('SELECT sha256 FROM proofs WHERE message_id = ?').get(id);
     // The owner may have decided meanwhile.
     if (row?.status !== 'checking' || proof?.sha256 !== sha256) return;
-    if (read) {
-      const usedTx = db.prepare('SELECT tx FROM used_tx WHERE message_id <> ?').all(id).map((r) => r.tx);
-      result = judge(read, { now: now(), createdAt: row.created_at, recipient, usedTx });
-    }
-    db.prepare('UPDATE proofs SET ai = ? WHERE message_id = ?').run(JSON.stringify({ ...result, read }), id);
+    result = record(row, read, now(), result);
     if (result.verdict === 'pass') {
-      // No await between looking the ID up and storing it, so two orders cannot share it.
-      db.prepare('INSERT OR IGNORE INTO used_tx (tx, message_id) VALUES (?, ?)').run(result.tx, id);
       if (autoSend && move(id, 'checking', 'sending')) await deliver(get.get(id));
     } else if (result.verdict === 'fail' && row.attempts < MAX_ATTEMPTS) {
       // Another picture may settle it. After the last attempt the owner decides.
@@ -155,6 +161,30 @@ export function createService({ db, payments, sendSms, baseUrl, readProof = null
       return readProof ? checkProof(id, image, sha256).catch((e) => log(`screenshot ${id}: ${e.message}`)) : Promise.resolve();
     },
 
+    /**
+     * The owner's browser read the screenshot, for servers too small to do it. The customer
+     * may be long gone, so unlike checkProof this never sends the order back.
+     */
+    recordRead(id, texts) {
+      const row = get.get(id);
+      const proof = db.prepare('SELECT ai, created_at FROM proofs WHERE message_id = ?').get(id);
+      if (row?.status !== 'checking' || !proof || proof.ai) return;
+      const ok = Array.isArray(texts) && texts.length === 2 && texts.every((t) => typeof t === 'string');
+      // Judged by the time of the upload, not by when the owner happened to look.
+      record(row, ok ? parse(texts, recipient) : null, proof.created_at, { verdict: 'review', reasons: ['სურათი ვერ წაიკითხა, ნახე ხელით'] });
+    },
+
+    /** Counts a visitor's attempts. Kept in the database: memory does not last on every host. */
+    allow(key, max, windowMs) {
+      const k = createHash('sha256').update(key).digest('hex'); const t = now();
+      return db.prepare(`INSERT INTO hits (key, n, until) VALUES (?, 1, ?) ON CONFLICT (key) DO UPDATE SET
+        n = CASE WHEN until < ? THEN 1 ELSE n + 1 END, until = CASE WHEN until < ? THEN excluded.until ELSE until END RETURNING n`)
+        .get(k, t + windowMs, t, t).n <= max;
+    },
+    addSession: (key, ms) => { db.prepare('INSERT INTO sessions (key, until) VALUES (?, ?)').run(key, now() + ms); },
+    hasSession: (key) => !!db.prepare('SELECT 1 AS yes FROM sessions WHERE key = ? AND until > ?').get(key, now()),
+    endSession: (key) => { db.prepare('DELETE FROM sessions WHERE key = ?').run(key); },
+
     proof: (id) => db.prepare('SELECT type, image FROM proofs WHERE message_id = ?').get(id),
 
     adminList() {
@@ -162,6 +192,7 @@ export function createService({ db, payments, sendSms, baseUrl, readProof = null
         (SELECT count(*) FROM proofs o WHERE o.sha256 = p.sha256 AND o.message_id <> p.message_id) AS reused`;
       const from = 'FROM messages m LEFT JOIN proofs p ON p.message_id = m.id';
       return {
+        ownerReads,
         todo: db.prepare(`SELECT ${cols} ${from} WHERE m.status IN ('checking','review','refunding') ORDER BY m.created_at`).all(),
         done: db.prepare(`SELECT ${cols} ${from} WHERE m.status IN ('sent','unpaid','refunded') OR (m.reported = 1 AND m.phone IS NOT NULL)
           ORDER BY m.created_at DESC LIMIT 40`).all(),
@@ -208,6 +239,7 @@ export function createService({ db, payments, sendSms, baseUrl, readProof = null
 
     async sweep() {
       const t = now();
+      for (const table of ['sessions', 'hits']) db.prepare(`DELETE FROM ${table} WHERE until < ?`).run(t);
       const rows = db.prepare("SELECT * FROM messages WHERE status IN ('pending','refunding')").all();
       for (const row of rows) {
         const age = t - row.created_at;

@@ -413,6 +413,27 @@ test('screenshot check: an owner decision made meanwhile wins', async () => {
   assert.equal(s.sent.length, 0);
 });
 
+test('screenshot read in the owner\'s browser: recorded once, never sends or returns the order', async () => {
+  const { s, service, make, st } = setup({ manual: true, recipient: 'v. a.', ownerReads: true });
+  const ai = (id) => JSON.parse(service.adminList().todo.find((o) => o.id === id).ai);
+  const texts = [page({ date: when(s) })[0], ''];
+  const ids = [];
+  for (let i = 0; i < 4; i++) { const { id } = await make(); await service.addProof(id, PNG); ids.push(id); }
+  s.t += 6 * 3600_000; // the owner looks hours later
+  service.recordRead(ids[0], texts);
+  assert.equal(ai(ids[0]).verdict, 'pass');
+  service.recordRead(ids[0], ['', '']); // a second tab changes nothing
+  assert.equal(ai(ids[0]).verdict, 'pass');
+  service.recordRead(ids[1], texts);
+  assert.match(ai(ids[1]).reasons[0], /უკვე გამოყენებულია/);
+  service.recordRead(ids[2], null);
+  assert.equal(ai(ids[2]).verdict, 'review');
+  await service.adminAct(ids[3], 'unpaid');
+  service.recordRead(ids[3], texts);
+  assert.deepEqual(ids.map((id) => st(id).status), ['checking', 'checking', 'checking', 'unpaid']);
+  assert.equal(s.sent.length, 0);
+});
+
 test('reader: survives damaged and oversized pictures', async () => {
   const reader = createReader();
   const png = (w, h) => { const b = Buffer.alloc(300); Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').copy(b); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; };

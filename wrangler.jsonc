@@ -1,0 +1,21 @@
+{
+  // Cloudflare Workers, უფასო გეგმა. გაშვება: npm run cf:deploy
+  "name": "guessme-ge",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "build": { "command": "node scripts/build-worker.js" },
+  "assets": { "directory": ".cf/assets" },
+  "durable_objects": { "bindings": [{ "name": "SITE", "class_name": "Site" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Site"] }],
+  "vars": {
+    // სატესტო რეჟიმი: SMS არ იგზავნება. როცა ყველაფერი მზადაა, შეცვალე "0"-ით.
+    "TEST_MODE": "1",
+    "CLIENT_IP_HEADER": "cf-connecting-ip",
+    "KEEPZ_PAY_LINK": "https://tiny.keepz.me/253drmc7",
+    "KEEPZ_RECIPIENT": "v. a."
+  }
+  // საიდუმლოები აქ არ იწერება: ADMIN_PASSWORD და SENDER_GE_KEY Cloudflare-ის პანელში შეიყვანე.
+}
