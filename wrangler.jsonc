@@ -1,6 +1,7 @@
 {
   // Cloudflare Workers, უფასო გეგმა. გაშვება: npm run cf:deploy
-  "name": "guessme-ge",
+  "name": "sms",
+  "account_id": "ddcfa2b0a78d0a8478233df58ca721a2",
   "main": "src/worker.js",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
